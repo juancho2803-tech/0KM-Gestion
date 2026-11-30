@@ -8469,6 +8469,7 @@
 
 
   let ALL_ROWS = [];
+  let ROWS_DESCARTADOS = []; // filas de la base que la app no usa (marca fuera de las 4 o chasis incompleto)
   let CURRENT_META = null;
   let patCurrentPage = 1;
   let patPageSize = 50;
@@ -11025,6 +11026,7 @@
   // ---------- Render ----------
 
   function render(allRows, meta){
+    ROWS_DESCARTADOS = allRows.filter(r => !CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) || (r['Chasis'] || '').toString().trim().length < 17);
     ALL_ROWS = allRows.filter(r => {
       if (!CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase())) return false;
       // Internos con Chasis/VIN incompleto (menos de 17 caracteres) son cargas erróneas —
@@ -14930,7 +14932,21 @@
     const res = fiBuscar(q);
     const box = $('fiBody');
     if (!ALL_ROWS.length) box.innerHTML = '<div class="hint">Todavía no hay base cargada.</div>';
-    else if (!res.length) box.innerHTML = `<div class="hint">No se encontró "${escapeHtml(q)}" en la base cargada (interno, dominio, últimos dígitos del VIN o cliente).</div>`;
+    else if (!res.length){
+      // ¿Está en la base pero la app lo descarta? Se explica el motivo.
+      const qq = q.toString().trim().toUpperCase();
+      const d = ROWS_DESCARTADOS.find(r => (r['Interno'] || '').toString().trim() === qq || (r['Dominio'] || '').toString().toUpperCase().replace(/\s/g, '') === qq.replace(/\s/g, ''));
+      if (d){
+        const marca = (d['Marca'] || '').toString().trim(), ch = (d['Chasis'] || '').toString().trim();
+        const motivos = [];
+        if (!CAR_BRANDS.includes(marca.toUpperCase())) motivos.push(`la marca es "${escapeHtml(marca || 'vacía')}" (la app solo toma Audi, VW, Ford y Chevrolet)`);
+        if (ch.length < 17) motivos.push(`el Chasis/VIN tiene ${ch.length} caracteres ("${escapeHtml(ch || 'vacío')}") y debe tener 17 — se toma como carga errónea`);
+        box.innerHTML = `<div style="padding:12px; border:1px solid var(--amber); border-radius:10px; background:rgba(255,176,32,.08);"><b>⚠️ El interno ${escapeHtml(String(d['Interno'] || qq))} está en la base, pero la app no lo muestra</b><br>
+          <span class="hint">Motivo: ${motivos.join(' · ')}.</span><br>
+          <span class="hint">Modelo: ${escapeHtml((d['Modelo'] || '').toString())} · Cliente: ${escapeHtml((d['Cliente'] || '—').toString())} · Patentamiento: ${escapeHtml(formatDateDisplay(d['Fecha Patentamiento']) || '—')} · Dominio: ${escapeHtml((d['Dominio'] || '—').toString())}</span><br>
+          <span class="hint">Para que aparezca hay que corregir el dato en el sistema (TIMM) y volver a subir la base.</span></div>`;
+      } else box.innerHTML = `<div class="hint">No se encontró "${escapeHtml(q)}" en la base cargada (interno, dominio, últimos dígitos del VIN o cliente).</div>`;
+    }
     else if (res.length === 1) box.innerHTML = fiRender(res[0]);
     else box.innerHTML = `<div class="an-sub">${res.length} coincidencias — elegí una</div>` + res.map(r => `<div class="ag-pend fi-res" data-interno="${escapeHtml(fiTxt(r, 'Interno'))}" style="grid-template-columns:70px 1fr;">
         <span class="i">${escapeHtml(fiTxt(r, 'Interno'))}</span><span>${escapeHtml(fiTxt(r, 'Cliente') || '(sin cliente)')}</span>
