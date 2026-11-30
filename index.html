@@ -969,6 +969,14 @@
       </div>
       <input type="file" id="fileInput" accept=".csv,.xlsx,.xls">
     </label>
+    <label class="upload-drop" id="dropZoneArribo" for="fileInputArribo" title="Complemento: suma los autos que la base por fecha de pedido no trae (pedidos viejos, unidades propias / demo, sin fecha de pedido)">
+      <div class="icon">🚛</div>
+      <div class="txt">
+        <strong id="dropLabelArribo">Base por fecha de arribo (complemento)</strong>
+        <span id="dropSubArribo">Suma al historial y a la ficha los autos que no trae la base por pedido</span>
+      </div>
+      <input type="file" id="fileInputArribo" accept=".csv,.xlsx,.xls">
+    </label>
     <div class="upload-drop upload-drop-locked" id="dropZoneLocked" style="display:none;">
       <div class="icon">🔒</div>
       <div class="txt">
@@ -5016,7 +5024,8 @@
     {k:'cert',    t:'📄 Sin certificado',    c:'var(--orange)', f:r => !stkTxt(r, 'Fecha Arribo Certificado')},
     {k:'credito', t:'💳 Crédito sin liquidar', c:'var(--amber)', f:r => stkTxt(r, 'Credito?').toUpperCase() === 'SI' && !stkTxt(r, 'Fecha Liquidacion Credito')},
     {k:'acc',     t:'🎒 Accesorios pendientes', c:'var(--amber)', f:r => tieneAccesorios(r) && !accesoriosListos(r)},
-    {k:'patsinturno', t:'📅 Patentados sin turno', c:'var(--blue)', f:r => categorize(r) === 'Patentado' && !tieneTurnoEntregaDado(r) && !agTurnoPendienteSistema(r)},
+    {k:'propia',  t:'🚗 Unidades propias / demo', c:'#f59e0b', f:r => esUnidadPropia(r)},
+    {k:'patsinturno', t:'📅 Patentados sin turno', c:'var(--blue)', f:r => categorize(r) === 'Patentado' && !esUnidadPropia(r) && !tieneTurnoEntregaDado(r) && !agTurnoPendienteSistema(r)},
     {k:'turno',   t:'✅ Con turno de entrega', c:'var(--green)', f:r => tieneTurnoEntregaDado(r) || !!agTurnoPendienteSistema(r)},
     {k:'usado',   t:'🚗 Con usado en la operación', c:'var(--orange)', f:r => esUsado(r)},
     {k:'mas30',   t:'⏳ Más de 30 días en su estado', c:'var(--red)', f:r => { const d = stkDias(r); return d !== null && d > 30; }}
@@ -8469,7 +8478,26 @@
 
 
   let ALL_ROWS = [];
-  let ROWS_DESCARTADOS = []; // filas de la base que la app no usa (marca fuera de las 4 o chasis incompleto)
+  let ROWS_DESCARTADOS = [];
+  // Complemento "base por fecha de arribo": autos que la base diaria (por fecha de pedido) no trae.
+  // Se guarda aparte (nube + este navegador) y se suma en cada carga, sin pisar los de la base diaria.
+  const COMP_KEY = 'circuito0km_comp_v1', COMP_META_KEY = 'circuito0km_comp_meta_v1';
+  let BASE_COMP = [], BASE_COMP_META = null, RAW_MAIN = null, RAW_META = null;
+  try { BASE_COMP = JSON.parse(localStorage.getItem(COMP_KEY) || '[]'); BASE_COMP_META = JSON.parse(localStorage.getItem(COMP_META_KEY) || 'null'); } catch(e){ BASE_COMP = []; }
+  const chasisDe = r => (r['Chasis'] || '').toString().trim().toUpperCase();
+  function mergeComplemento(rows){
+    if (!BASE_COMP.length) return rows;
+    const ya = new Set(rows.map(chasisDe).filter(Boolean)), yaInt = new Set(rows.map(r => (r['Interno'] || '').toString().trim() + '|' + (r['Marca'] || '').toString().trim().toUpperCase()));
+    const extra = BASE_COMP.filter(r => { const c = chasisDe(r); const k = (r['Interno'] || '').toString().trim() + '|' + (r['Marca'] || '').toString().trim().toUpperCase(); return c && !ya.has(c) && !yaInt.has(k); })
+      .map(r => Object.assign({}, r, {__comp: true}));
+    return rows.concat(extra);
+  }
+  // Unidad propia / demo: compra "Propio" patentada a nombre de Maipú, sin venta a un cliente.
+  // No es un pendiente de entrega (no hay cliente esperando). Si después se vende ("Venta 0K patentado"), vuelve a contar normal.
+  function esUnidadPropia(r){
+    const tc = (r['Tipo Compra Stock'] || '').toString().trim().toUpperCase();
+    return (tc === 'PROPIO' || tc === 'PLAN PROPIO') && !!(r['Fecha Patentamiento'] || '').toString().trim() && !(r['Fecha Venta'] || '').toString().trim();
+  } // filas de la base que la app no usa (marca fuera de las 4 o chasis incompleto)
   let CURRENT_META = null;
   let patCurrentPage = 1;
   let patPageSize = 50;
@@ -10901,6 +10929,65 @@
     if (f) handleFile(f);
   });
 
+  // ---- Base por fecha de arribo (complemento) ----
+  function compSetLabel(){
+    if (!$('dropSubArribo')) return;
+    $('dropSubArribo').textContent = BASE_COMP_META ? `Cargada ${BASE_COMP_META.fecha} · suma ${BASE_COMP_META.suma} autos (${BASE_COMP_META.propias} unidades propias / demo)` : 'Suma al historial y a la ficha los autos que no trae la base por pedido';
+  }
+  function compAplicar(rowsComp, meta, subir){
+    BASE_COMP = rowsComp; BASE_COMP_META = meta;
+    try { localStorage.setItem(COMP_KEY, JSON.stringify(rowsComp)); localStorage.setItem(COMP_META_KEY, JSON.stringify(meta)); } catch(e){}
+    compSetLabel();
+    if (RAW_MAIN) loadFromRows(RAW_MAIN, RAW_META);
+    if (subir && obsConfigured() && currentToken()){
+      setBaseSyncStatus('Sincronizando base por arribo…', 'var(--amber)');
+      apiPost({token: currentToken(), type: 'baseComp', filename: meta.filename, fecha: meta.fecha, rows: buildBaseSyncRows(rowsComp)}, 120000)
+        .then(pl => { handleAuthResult(pl); setBaseSyncStatus(pl && pl.ok ? 'Base por arribo sincronizada ✓' : 'No se pudo sincronizar la base por arribo: ' + (pl && pl.error || ''), pl && pl.ok ? 'var(--green)' : 'var(--red)'); })
+        .catch(err => setBaseSyncStatus('No se pudo sincronizar la base por arribo: ' + err.message, 'var(--red)'));
+    }
+  }
+  function onParsedArribo(rows, filename){
+    rows = rows.filter(r => Object.values(r).some(v => v !== null && v !== '' && v !== undefined));
+    if (!rows.length){ setEstado('Archivo vacío', 'var(--red)'); return; }
+    // Solo se guarda lo que la base diaria no trae (por chasis): así queda liviano
+    const main = RAW_MAIN || [];
+    const ya = new Set(main.map(chasisDe).filter(Boolean));
+    const comp = rows.filter(r => { const c = chasisDe(r); return c && !ya.has(c); });
+    const propias = comp.filter(esUnidadPropia).length;
+    compAplicar(comp, {filename, fecha: new Date().toLocaleString('es-AR'), registros: rows.length, suma: comp.length, propias}, true);
+    setEstado(`Base por arribo: se suman ${comp.length} autos (${propias} unidades propias / demo)`, 'var(--green)');
+  }
+  function handleFileArribo(file){
+    if (!CURRENT_SESSION || CURRENT_SESSION.role !== 'admin'){ setEstado('Solo un administrador puede subir la base', 'var(--red)'); return; }
+    if (!RAW_MAIN || !RAW_MAIN.length){ setEstado('Primero cargá la base diaria (por fecha de pedido)', 'var(--red)'); return; }
+    setEstado('Procesando base por arribo…', 'var(--amber)');
+    if (file.name.toLowerCase().endsWith('.csv')){
+      Papa.parse(file, {header:true, skipEmptyLines:true, complete: res => { try { onParsedArribo(res.data, file.name); } catch(err){ console.error(err); setEstado('Error: ' + err.message, 'var(--red)'); } }, error: () => setEstado('Error al leer el CSV', 'var(--red)')});
+    } else {
+      const reader = new FileReader();
+      reader.onload = e => { try { const wb = XLSX.read(e.target.result, {type:'array', cellDates:true}); onParsedArribo(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:null, raw:false}), file.name); } catch(err){ setEstado('Error al leer el archivo: ' + err.message, 'var(--red)'); } };
+      reader.readAsArrayBuffer(file);
+    }
+  }
+  if ($('fileInputArribo')){
+    $('fileInputArribo').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFileArribo(f); e.target.value = ''; });
+    const dz = $('dropZoneArribo');
+    ['dragover','dragenter'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dragover'); }));
+    ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('dragover'); }));
+    dz.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) handleFileArribo(f); });
+    compSetLabel();
+  }
+  function fetchBaseComp(){
+    if (!obsConfigured() || !currentToken()) return;
+    jsonpGet({action: 'baseComp', token: currentToken()}, 90000).then(pl => {
+      handleAuthResult(pl);
+      if (!pl || !pl.ok || !pl.data || !Array.isArray(pl.data.rows)) return;
+      const d = pl.data;
+      if (BASE_COMP_META && BASE_COMP_META.fecha === d.fecha && BASE_COMP.length === d.rows.length) return; // sin cambios
+      compAplicar(d.rows, {filename: d.filename || '', fecha: d.fecha || '', registros: d.rows.length, suma: d.rows.length, propias: d.rows.filter(esUnidadPropia).length}, false);
+    }).catch(err => console.error('baseComp', err));
+  }
+
   function setEstado(text, color){
     $('metaEstado').innerHTML = `<span class="status-dot" style="background:${color}"></span>${text}`;
   }
@@ -11026,6 +11113,8 @@
   // ---------- Render ----------
 
   function render(allRows, meta){
+    RAW_MAIN = allRows; RAW_META = meta;
+    allRows = mergeComplemento(allRows);
     ROWS_DESCARTADOS = allRows.filter(r => !CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) || (r['Chasis'] || '').toString().trim().length < 17);
     ALL_ROWS = allRows.filter(r => {
       if (!CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase())) return false;
@@ -11366,7 +11455,7 @@
   function renderPatentadosSection(){
     const baseRows = ALL_ROWS.filter(r => {
       const marca = (r['Marca'] || '').toString().trim().toUpperCase();
-      return CAR_BRANDS.includes(marca) && categorize(r) === (PAT_MODO === 'fac' ? 'Facturado' : 'Patentado') && !isEntregado(r);
+      return CAR_BRANDS.includes(marca) && categorize(r) === (PAT_MODO === 'fac' ? 'Facturado' : 'Patentado') && !isEntregado(r) && !esUnidadPropia(r);
     });
     const FAC = PAT_MODO === 'fac';
     $('patTitulo').textContent = FAC ? '🧾 Facturados' : '✅ Patentados';
@@ -12650,6 +12739,7 @@
 
         loadFromRows(rows, meta);
         setBaseSyncStatus('Base compartida sincronizada ✓', 'var(--green)');
+        setTimeout(fetchBaseComp, 500);
       } else {
         setBaseSyncStatus(localLoaded ? 'Sin base en la nube — mostrando la local' : 'Sin base compartida todavía', 'var(--gray)');
       }
@@ -13061,6 +13151,7 @@
   function updateUploadAccess(){
     const isAdmin = !!(CURRENT_SESSION && CURRENT_SESSION.role === 'admin');
     $('dropZone').style.display = isAdmin ? '' : 'none';
+    if ($('dropZoneArribo')) $('dropZoneArribo').style.display = isAdmin ? '' : 'none';
     $('dropZoneLocked').style.display = isAdmin ? 'none' : 'flex';
   }
 
@@ -14883,6 +14974,8 @@
         <span class="hint">${escapeHtml(fiTxt(r, 'Color'))} · VIN ${escapeHtml(fiTxt(r, 'Chasis'))}</span>
       </div>
       <div style="margin:8px 0 10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${estado}
+        ${esUnidadPropia(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(245,158,11,.16); color:#f59e0b; border:1px solid rgba(245,158,11,.45);" title="Compra propia patentada a nombre de Maipú, sin venta a cliente: no cuenta como pendiente de entrega">🚗 Unidad propia / demo</span>` : ''}
+        ${r.__comp ? `<span class="hint" style="padding:3px 10px; border-radius:14px; border:1px dashed var(--border); font-size:12px;" title="Este auto no viene en la base diaria (por fecha de pedido); sale de la base por fecha de arribo">🚛 de la base por arribo</span>` : ''}
         ${entregaVendedor(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(56,189,248,.16); color:#38bdf8; border:1px solid rgba(56,189,248,.45);">🧑‍💼 Entrega gestionada por vendedor</span>` : ''}
         ${isInvitado(r)
           ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(168,85,247,.18); color:#c084fc; border:1px solid rgba(168,85,247,.45);">🤝 Operación con invitado: ${escapeHtml(fiTxt(r, 'Invitado'))}</span>`
