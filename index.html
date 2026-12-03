@@ -2824,7 +2824,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🚚 Tiempos de entrega por rango de días</h3>
-            <div class="hint">Días hábiles (sin sábados, domingos ni feriados) hasta la entrega = fecha del turno (Audi: Fecha Entrega Unidad). Dos metodologías: <b>facturados</b> en el rango de fechas (días desde la facturación) y <b>patentados</b> en el rango (días desde el patentamiento). Solo autos con chasis válido y turno ya cumplido · "1 a 2" incluye la entrega en el mismo día.</div>
+            <div class="hint">Días hábiles (sin sábados, domingos ni feriados) hasta la <b>contactación para turno</b> (el "Ok para turno" o la asignación en la Agenda, lo primero): la fecha posterior que elige el cliente no cuenta. Dos metodologías: <b>facturados</b> en el rango de fechas (días desde la facturación) y <b>patentados</b> en el rango (días desde el patentamiento). Solo autos con chasis válido · "1 a 2" incluye la contactación en el mismo día.</div>
           </div>
           <div class="filter-row" style="gap:10px; flex-wrap:wrap; align-items:center;">
             <div class="pill-group"><span class="pill-group-label">Desde</span><input type="date" id="teDesde" class="month-select" style="padding:5px 8px;"></div>
@@ -10945,7 +10945,7 @@
     ['arribo', 'Arribo de la unidad', '🚛'], ['alistaje', 'Alistaje', '🧹'], ['averia', 'Resolución de avería', '⚠️'], ['accesorios', 'Accesorios', '🎒'],
     ['pagofab', 'Pago a fábrica', '🏭'], ['certificado', 'Certificado de fábrica', '📄'], ['credito', 'Liquidación del crédito', '💳'],
     ['gi', 'Gestoría interna', '🏢'], ['patente', 'Gestoría externa / patentamiento', '🏛️'], ['geac', 'Carpeta GEAC', '📋'],
-    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (desde que debía estar listo → turno)', '📅']
+    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Contactación para turno (desde que debía estar listo)', '📞']
   ];
   const teISO = d => d ? d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') : '';
   const teParseISO = v => { if (!v) return null; const [y,m,d] = v.split('-').map(Number); return new Date(y, m-1, d); };
@@ -10955,7 +10955,25 @@
   function teUnits(){
     if (TE.cacheRef === ALL_ROWS && TE.cache) return TE.cache;
     const out = [];
-    ALL_ROWS.forEach(r => { let u = null; try { u = entAnalizar(r); } catch(e){} if (u) out.push(teEnriquecer(u)); });
+    ALL_ROWS.forEach(r => {
+      if (!esAutoValidoSLA(r)) return;
+      const fv = entMid(parseDateFlexible(r['Fecha Venta'])); if (!fv) return;
+      let u = null; try { u = entAnalizar(r); } catch(e){}
+      u = u ? teEnriquecer(u) : {r, fv, marca:(r['Marca'] || '').toString().trim().toUpperCase(), interno:(r['Interno'] || '').toString().trim(),
+        canalTE:(r['Canal'] || '').toString().trim() || '(sin canal)', invTE: isInvitado(r) ? 'si' : 'no', E:null, te:null, tarde:false};
+      // Fin de la medición = contactación para turno: lo primero que se registró entre el
+      // "Ok para turno" (contactación) y la asignación en la Agenda. La fecha que después
+      // elige el cliente no cuenta.
+      const fC0 = entMid(fechaContactacion(r)), ti = turnoInfo(r), fA = ti && ti.asignado ? entMid(ti.asignado) : null;
+      const fC = fC0 && fA ? (fC0 < fA ? fC0 : fA) : (fC0 || fA);
+      u.fC = fC && fC >= fv ? fC : null;
+      const P = entMid(parseDateFlexible(r['Fecha Patentamiento']));
+      u.P = P || null;
+      u.dFac = u.fC ? (diasHabilesSLA(fv, u.fC) || 0) : null;
+      u.dPatE = u.fC && P && P <= u.fC ? (diasHabilesSLA(P, u.fC) || 0) : null;
+      u.dCT = u.fC && u.E && u.E >= u.fC ? (diasHabilesSLA(u.fC, u.E) || 0) : null;
+      out.push(u);
+    });
     TE.cacheRef = ALL_ROWS; TE.cache = out;
     return out;
   }
@@ -11007,14 +11025,19 @@
       const fArr = entMid(parseDateFlexible(u.r['Fecha Arribo Unidad']));
       const fL = (fArr && fArr <= u.E) ? addBusinessDaysSLA(fArr > u.fv ? fArr : u.fv, OBJ.alistaje) : null;
       const ini = fL && fL > u.dPat ? fL : u.dPat;
-      const d = dias(ini, u.E, false);
-      const propia = (u.E > u.OKd ? (diasHabilesSLA(u.OKd, u.E) || 0) : 0) > (OBJ.turno || 0);
+      const fC0 = entMid(fechaContactacion(u.r)), ti = turnoInfo(u.r), fA = ti && ti.asignado ? entMid(ti.asignado) : null;
+      const fin = fC0 && fA ? (fC0 < fA ? fC0 : fA) : (fC0 || fA);
+      if (fin && fin >= u.fv){
+      const d = dias(ini, fin, false);
+      const fuera = d > OBJ.plazoEntrega;
+      const propia = (fin > u.OKd ? (diasHabilesSLA(u.OKd, fin) || 0) : 0) > (OBJ.turno || 0);
       let resp = null, prev = null;
-      if (u.tarde){
+      if (fuera){
         if (propia) resp = 'propia';
         else { resp = 'previa'; const o = Object.entries(u.aporte || {}).filter(([k]) => !ENT_AREAS[k] || ENT_AREAS[k].track !== 'turno').sort((a,b) => b[1] - a[1])[0]; prev = o ? o[0] : (u.causa || 'otra'); }
       }
-      u.te.entrega = {d, fuera: u.tarde, resp, prev, obj: OBJ.plazoEntrega, corridos:false, exp: ini, start:u.OKd, end:u.E};
+      u.te.entrega = {d, fuera, resp, prev, obj: OBJ.plazoEntrega, corridos:false, exp: ini, start:u.OKd, end:fin};
+      }
     }
     return u;
   }
@@ -11071,12 +11094,8 @@
     const us = all.filter(u => !(TE.exBrand.has(u.marca) || TE.exCanal.has(u.canalTE) || !TE.inv.has(u.invTE)));
     us.forEach(u => { u.inFac = enR(u.fv); u.inPat = enR(u.P); });
     // Facturados en el rango que todavía no tienen entrega (no entran al análisis)
-    TE.pendFac = ALL_ROWS.filter(r => {
-      if (!esAutoValidoSLA(r) || entAnalizar(r)) return false;
-      const m = (r['Marca'] || '').toString().trim().toUpperCase(), c = (r['Canal'] || '').toString().trim() || '(sin canal)';
-      if (TE.exBrand.has(m) || TE.exCanal.has(c) || !TE.inv.has(isInvitado(r) ? 'si' : 'no')) return false;
-      return enR(entMid(parseDateFlexible(r['Fecha Venta'])));
-    }).length;
+    TE.pendFac = us.filter(u => u.inFac && !u.fC).length;
+    TE.pendPat = us.filter(u => u.inPat && !u.fC).length;
     return us.filter(u => u.inFac || u.inPat);
   }
 
@@ -11096,21 +11115,23 @@
     teInitUI();
     const base = teFiltrados();
     TE.base = base;
-    const bFac = base.filter(u => u.inFac), bPat = base.filter(u => u.inPat && u.dPatE !== null);
+    const bFac = base.filter(u => u.inFac && u.dFac !== null), bPat = base.filter(u => u.inPat && u.dPatE !== null);
+    const bArea = base.filter(u => u.inFac && u.te);
+    const ct = base.filter(u => (u.inFac || u.inPat) && u.dCT !== null).map(u => u.dCT);
     const fac = bFac.map(u => u.dFac), pat = bPat.map(u => u.dPatE);
     const kpi = (l, v, s, c) => `<div class="ent-kpi" style="--kc:${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
     const en2 = arr => tePct(arr.filter(x => x <= 2).length, arr.length);
     $('teKpis').innerHTML =
-      kpi('🧾 Facturados entregados', teN(bFac.length), `facturados en el rango y ya entregados · ${teN(TE.pendFac || 0)} facturados en el rango todavía sin entregar (no se cuentan)`, 'var(--blue)') +
-      kpi('🪪 Patentados entregados', teN(bPat.length), 'patentados en el rango y ya entregados', 'var(--blue)') +
-      kpi('🧾 Facturación → entrega', teF1(teProm(fac)) + ' dh', `promedio · mediana ${teF1(teMed(fac))} dh · ${en2(fac)}% en 1 a 2 días`, 'var(--amber)') +
-      kpi('🪪 Patentamiento → entrega', teF1(teProm(pat)) + ' dh', `promedio · mediana ${teF1(teMed(pat))} dh · ${en2(pat)}% en 1 a 2 días`, 'var(--green)') +
-      kpi('⏰ Fuera de plazo', `${tePct(bFac.filter(u => u.tarde).length, bFac.length)}%`, `${teN(bFac.filter(u => u.tarde).length)} de los facturados · mismo plazo que Tiempos Áreas`, 'var(--red)');
+      kpi('🧾 Facturados contactados', teN(bFac.length), `facturados en el rango con contactación para turno · ${teN(TE.pendFac || 0)} todavía sin contactar (no se cuentan)`, 'var(--blue)') +
+      kpi('🪪 Patentados contactados', teN(bPat.length), `patentados en el rango con contactación · ${teN(TE.pendPat || 0)} todavía sin contactar`, 'var(--blue)') +
+      kpi('🧾 Facturación → contactación', teF1(teProm(fac)) + ' dh', `promedio · mediana ${teF1(teMed(fac))} dh · ${en2(fac)}% en 1 a 2 días`, 'var(--amber)') +
+      kpi('🪪 Patentamiento → contactación', teF1(teProm(pat)) + ' dh', `promedio · mediana ${teF1(teMed(pat))} dh · ${en2(pat)}% en 1 a 2 días`, 'var(--green)') +
+      kpi('🙋 Contactación → turno', teF1(teProm(ct)) + ' dh', `lo que se corre la entrega por la fecha que elige el cliente (o la agenda) · no se cuenta en la medición · ${teN(ct.length)} autos ya entregados`, '#c084fc');
 
     // ---- Distribución ----
     const nFac = TE_BUCKETS.map((b, i) => bFac.filter(u => teBucket(u.dFac) === i).length);
     const nPat = TE_BUCKETS.map((b, i) => bPat.filter(u => teBucket(u.dPatE) === i).length);
-    let h = `<thead><tr><th>Rango (días hábiles)</th><th>🧾 Facturación → entrega</th><th>Acumulado</th><th>🪪 Patentamiento → entrega</th><th>Acumulado</th></tr></thead><tbody>`;
+    let h = `<thead><tr><th>Rango (días hábiles)</th><th>🧾 Facturación → contactación</th><th>Acumulado</th><th>🪪 Patentamiento → contactación</th><th>Acumulado</th></tr></thead><tbody>`;
     let acF = 0, acP = 0;
     TE_BUCKETS.forEach((b, i) => {
       acF += nFac[i]; acP += nPat[i];
@@ -11141,7 +11162,7 @@
     // ---- Por área ----
     let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th><th>En objetivo</th><th>Superó el objetivo</th><th>Culpa propia</th><th>Por área previa</th></tr></thead><tbody>`;
     TE_ETAPAS.forEach(([k, lbl, ic]) => {
-      const us = bFac.filter(u => u.te && u.te[k]);
+      const us = bArea.filter(u => u.te[k]);
       if (!us.length) return;
       const ds = us.map(u => u.te[k].d);
       const corr = us[0].te[k].corridos;
@@ -11161,7 +11182,7 @@
          <td style="text-align:center;">${propia.length ? `<span data-tesel='${JSON.stringify({m:'area', k, resp:'propia'})}' style="cursor:pointer;"><b>${teN(propia.length)}</b> <small>(${tePct(propia.length, fuera.length)}%)</small></span>` : '—'}</td>
          <td style="font-size:12px;">${previa.length ? `<div><b>${teN(previa.length)}</b> <small>(${tePct(previa.length, fuera.length)}%)</small></div>${prevTxt}` : '—'}</td></tr>`;
     });
-    $('teAreas').innerHTML = bFac.length ? ah + '</tbody>' : '<tbody><tr><td class="hint">Sin datos</td></tr></tbody>';
+    $('teAreas').innerHTML = bArea.length ? ah + '</tbody>' : '<tbody><tr><td class="hint">Sin datos</td></tr></tbody>';
     if (TE.sel) teRenderDet();
   }
 
@@ -11187,13 +11208,13 @@
     const area = s.m === 'area' ? s.k : null;
     us = [...us].sort((a, b) => (area ? b.te[area].d - a.te[area].d : b.dFac - a.dFac));
     $('teDetTit').textContent = `${tit} — ${us.length} autos`;
-    let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Facturación</th><th>Patentamiento</th><th>Entrega</th><th>Fact.→entrega</th><th>Patent.→entrega</th>${area ? '<th>Debía empezar</th><th>Pudo empezar</th><th>Terminó</th><th>Días</th><th>Responsable</th>' : '<th>Plazo</th>'}</tr></thead><tbody>`;
+    let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Facturación</th><th>Patentamiento</th><th>Contactación</th><th>Turno</th><th>Fact.→contact.</th><th>Patent.→contact.</th>${area ? '<th>Debía empezar</th><th>Pudo empezar</th><th>Terminó</th><th>Días</th><th>Responsable</th>' : '<th>Contact.→turno</th>'}</tr></thead><tbody>`;
     us.slice(0, 500).forEach(u => {
       const t = area ? u.te[area] : null;
       const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Propia</b>' : (t.resp === 'previa' ? (ENT_AREAS[t.prev] ? ENT_AREAS[t.prev].icon + ' ' + escapeHtml(ENT_AREAS[t.prev].label) : '❔ Sin fecha del área previa') : '<span style="color:var(--green);">En objetivo</span>')) : '';
       h += `<tr data-i="${escapeHtml(u.interno)}" style="cursor:pointer;" title="Ver la ficha"><td><b>${escapeHtml(u.interno)}</b></td><td>${escapeHtml(brandLabel(u.marca))}</td><td>${escapeHtml((u.r['Modelo'] || '').toString())}</td><td>${escapeHtml((u.r['Cliente'] || '').toString())}</td><td>${escapeHtml(u.canalTE)}</td>
-        <td>${entFmt(u.fv)}</td><td>${entFmt(u.P)}</td><td>${entFmt(u.E)}</td><td style="text-align:center;">${u.dFac} dh</td><td style="text-align:center;">${u.dPatE === null ? '—' : u.dPatE + ' dh'}</td>` +
-        (area ? `<td>${entFmt(t.exp)}</td><td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'} <small class="hint">(obj. ${t.obj})</small></td><td>${resp}</td>` : `<td>${u.tarde ? `<b style="color:var(--red);">+${u.atraso} dh</b>` : '<span style="color:var(--green);">en plazo</span>'}</td>`) + '</tr>';
+        <td>${entFmt(u.fv)}</td><td>${entFmt(u.P)}</td><td>${entFmt(u.fC)}</td><td>${entFmt(u.E)}</td><td style="text-align:center;">${u.dFac === null ? '—' : u.dFac + ' dh'}</td><td style="text-align:center;">${u.dPatE === null ? '—' : u.dPatE + ' dh'}</td>` +
+        (area ? `<td>${entFmt(t.exp)}</td><td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'} <small class="hint">(obj. ${t.obj})</small></td><td>${resp}</td>` : `<td>${u.dCT === null ? '—' : u.dCT + ' dh'}</td>`) + '</tr>';
     });
     if (us.length > 500) h += `<tr><td colspan="14" class="hint">Se muestran los primeros 500</td></tr>`;
     $('teDet').innerHTML = h + '</tbody>';
