@@ -15901,7 +15901,7 @@
   // ---------- Entregados sin aviso de entrega (acumulado) ----------
   // Autos con turno de entrega ya pasado (agenda de la app o fecha de turno de la base) que
   // todavía no tienen "Fecha Entrega Unidad" (aviso de entrega, col. BS). Filtro por mes y marca.
-  const SA = {mes: 'todos', marcas: null};
+  const SA = {mes: 'todos', marcas: null, colapsado: (() => { try { return localStorage.getItem('sa_colapsado_v1') !== '0'; } catch(e){ return true; } })()};
   function sinAvisoRows(){
     const hoyK = agKey(new Date()), out = [];
     ALL_ROWS.forEach(r => {
@@ -15941,21 +15941,23 @@
         <div>
           <div class="brand-name">📋 Entregados sin aviso de entrega (acumulado)</div>
           <div class="brand-count" style="color:${vis.length ? 'var(--amber)' : 'var(--green)'}">${vis.length.toLocaleString('es-AR')}</div>
-          <div class="brand-breakdown">Turno de entrega ya pasado (agenda o base) y sin "Fecha Entrega Unidad" (col. BS) · no cuenta los que salen por Don Bosco, reventa, unidad facturada, etc. (los traslados sí)${SA.mes !== 'todos' ? ' · ' + mesLbl(SA.mes) : ''}</div>
+          ${SA.colapsado ? '' : `<div class="brand-breakdown">Turno de entrega ya pasado (agenda o base) y sin "Fecha Entrega Unidad" (col. BS) · no cuenta los que salen por Don Bosco, reventa, unidad facturada, etc. (los traslados sí)${SA.mes !== 'todos' ? ' · ' + mesLbl(SA.mes) : ''}</div>`}
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
           <select id="saMes" class="month-select" aria-label="Mes del turno"><option value="todos">Todos los meses</option>${mesesK.map(k => `<option value="${k}" ${SA.mes === k ? 'selected' : ''}>${mesLbl(k)} (${meses[k]})</option>`).join('')}</select>
           <button type="button" class="page-btn" id="saXlsx">⬇️ Excel</button>
+          <button type="button" class="page-btn" id="saToggle" title="${SA.colapsado ? 'Ver el detalle por marca y por mes' : 'Ocultar el detalle'}">${SA.colapsado ? '▼ Ver detalle' : '▲ Ocultar'}</button>
         </div>
       </div>
-      <div class="pill-list" style="margin-top:10px;">
+      ${SA.colapsado ? '' : `<div class="pill-list" style="margin-top:10px;">
         ${CAR_BRANDS.map(b => `<button type="button" class="${SA.marcas.has(b) ? 'active' : ''}" data-sa-marca="${b}">${escapeHtml(lbl(b))} · ${cntM(b)}</button>`).join('')}
       </div>
-      ${SA.mes === 'todos' && mesesK.length ? `<div class="pat-motivos" style="margin-top:10px;"><div class="pm-title">Por mes del turno · clic para filtrar</div>${mesesK.map(k => `<div class="pat-motivo" data-sa-mes="${k}"><span class="pm-label">${mesLbl(k)}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(meses[k] / maxMes * 100))}%; background:var(--amber);"></span></span><span class="pm-n">${meses[k]}</span></div>`).join('')}</div>` : ''}`;
+      ${SA.mes === 'todos' && mesesK.length ? `<div class="pat-motivos" style="margin-top:10px;"><div class="pm-title">Por mes del turno · clic para filtrar</div>${mesesK.map(k => `<div class="pat-motivo" data-sa-mes="${k}"><span class="pm-label">${mesLbl(k)}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(meses[k] / maxMes * 100))}%; background:var(--amber);"></span></span><span class="pm-n">${meses[k]}</span></div>`).join('')}</div>` : ''}`}`;
   }
   if ($('sinAvisoPanel')){
     $('sinAvisoPanel').addEventListener('change', e => { if (e.target.id === 'saMes'){ SA.mes = e.target.value; renderSinAviso(); } });
     $('sinAvisoPanel').addEventListener('click', e => {
+      if (e.target.closest('#saToggle')){ SA.colapsado = !SA.colapsado; try { localStorage.setItem('sa_colapsado_v1', SA.colapsado ? '1' : '0'); } catch(err){} renderSinAviso(); return; }
       const m = e.target.closest('[data-sa-marca]');
       if (m){ const b = m.dataset.saMarca; if (SA.marcas.has(b)) SA.marcas.delete(b); else SA.marcas.add(b); if (!SA.marcas.size) SA.marcas = new Set(CAR_BRANDS); renderSinAviso(); return; }
       const me = e.target.closest('[data-sa-mes]');
