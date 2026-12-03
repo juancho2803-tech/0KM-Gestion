@@ -15855,7 +15855,7 @@
       const data = rows.map(({t: tu, i, r}) => ({
         'Fecha turno (agenda)': entFmt(agFromKey(tu.fecha)), 'Hora': tu.hora, 'Entregador': tu.entregador,
         'Dias desde el turno': Math.round((hoy - agFromKey(tu.fecha)) / 86400000),
-        'Interno': i, 'Marca': t(r,'Marca'), 'Modelo': t(r,'Modelo'), 'Dominio': t(r,'Dominio'), 'Cliente': t(r,'Cliente'),
+        'Interno': i, 'VIN': t(r,'Chasis'), 'Marca': t(r,'Marca'), 'Modelo': t(r,'Modelo'), 'Dominio': t(r,'Dominio'), 'Cliente': t(r,'Cliente'),
         'Fecha Turno Entrega (sistema)': formatDateDisplay(r['Fecha Turno Entrega']) || '', 'Ubicacion': t(r,'Ubicacion'),
         'Motivo Cambio Ubicacion': t(r,'Motivo Cambio Ubicacion'), 'Nota agenda': tu.nota || '', 'Cargado por': tu.usuario || ''
       }));
