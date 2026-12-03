@@ -12202,7 +12202,7 @@
         return `
         <tr>
           <td class="col-marca">${escapeHtml(r['Marca'])}</td>
-          <td>${escapeHtml(r['Interno'])}</td>
+          <td><span class="pat-fi-link" data-interno="${escapeHtml(interno)}" title="Ver la ficha" style="cursor:pointer; font-weight:700; color:var(--blue); text-decoration:underline dotted;">${escapeHtml(r['Interno'])}</span></td>
           <td>${escapeHtml((r['Nro. Operacion'] || '').toString().trim() || '—')}</td>
           <td>${escapeHtml(r['Modelo'])}</td>
           <td>${escapeHtml(r['Color'])}</td>
@@ -12444,6 +12444,10 @@
     setTimeout(() => tag.classList.remove('show'), 1600);
   }
 
+  $('patentadosTableBody').addEventListener('click', e => {
+    const l = e.target.closest('.pat-fi-link');
+    if (l && typeof fiAbrir === 'function') fiAbrir(l.dataset.interno);
+  });
   $('patentadosTableBody').addEventListener('focusout', e => {
     if (!e.target.classList.contains('obs-input')) return;
     const interno = e.target.dataset.interno;
