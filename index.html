@@ -2867,7 +2867,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🧩 Objetivo y responsabilidad por área</h3>
-            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Cada área se mide desde la venta (las que dependen de otra, desde que esa debía terminar: certificado desde el pago a fábrica, GEAC desde el patentamiento) hasta que terminó. <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b>, solo si se demoró en contactar / dar el turno; si se contactó a tiempo, la demora es de la agenda llena o de la fecha que eligió el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
+            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Cada área se mide desde la venta (las que dependen de otra, desde que esa debía terminar: certificado desde el pago a fábrica, GEAC desde el patentamiento) hasta que terminó. <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b> el plazo corre desde el patentamiento: si se pasó, la culpa es del área que dejó el auto listo después del plazo, o —si ya estaba listo— propia solo si se demoró en contactar / dar el turno; si no, agenda llena o fecha elegida por el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
           </div>
           <div class="table-scroll"><table class="data-table" id="teAreas"></table></div>
         </div>
@@ -10953,7 +10953,7 @@
     ['arribo', 'Arribo de la unidad', '🚛'], ['alistaje', 'Alistaje', '🧹'], ['averia', 'Resolución de avería', '⚠️'], ['accesorios', 'Accesorios', '🎒'],
     ['pagofab', 'Pago a fábrica', '🏭'], ['certificado', 'Certificado de fábrica', '📄'], ['credito', 'Liquidación del crédito', '💳'],
     ['gi', 'Gestoría interna', '🏢'], ['patente', 'Gestoría externa / patentamiento', '🏛️'], ['geac', 'Carpeta GEAC', '📋'],
-    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (desde que debía estar listo)', '🚚']
+    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (desde el patentamiento)', '🚚']
   ];
   // Fin de cada área (fecha en que terminó su parte), tomada directo de la base
   const teUp = (r, c) => (r[c] || '').toString().trim().toUpperCase();
@@ -11047,24 +11047,31 @@
       }
       u.te[e.key] = {d, fuera, resp, prev, obj: e.obj, corridos: e.corridos, exp: ini, start: e.start, end: e.end};
     });
-    // Entrega: desde que el auto debía estar listo (plazo de patentamiento o alistaje esperado,
-    // lo último) hasta el turno; objetivo = plazo de entrega → superarlo = entregado fuera de plazo.
-    if (u.OKd){
+    // Entrega: el plazo corre desde el PATENTAMIENTO real (o desde que el auto debía estar
+    // alistado, si arribó después): + objetivo de entrega. Superarlo = demora de entrega.
+    // La culpa se reparte en la causa real: el área que terminó después (alistaje, accesorios,
+    // avería, GEAC, crédito, bloqueo…) o, si el auto estaba listo, contactación / agenda / cliente.
+    if (u.OKd && u.P && u.E && u.E >= u.fv){
       const fArr = entMid(parseDateFlexible(u.r['Fecha Arribo Unidad']));
       const fL = (fArr && fArr <= u.E) ? addBusinessDaysSLA(fArr > u.fv ? fArr : u.fv, OBJ.alistaje) : null;
-      const ini = fL && fL > u.dPat ? fL : u.dPat;
-      const fin = u.E;
-      if (fin && fin >= u.fv){
-      const d = dias(ini, fin, false);
+      const ini = fL && fL > u.P ? fL : u.P;
+      const lim = addBusinessDaysSLA(ini, OBJ.plazoEntrega);
+      const d = dias(ini, u.E, false);
       const fuera = d > OBJ.plazoEntrega;
-      const propia = (fin > u.OKd ? (diasHabilesSLA(u.OKd, fin) || 0) : 0) > (OBJ.turno || 0);
       let resp = null, prev = null;
       if (fuera){
-        if (propia){
-          // Culpa propia de Entregas SOLO si se demoró en dar el turno: el primer registro
-          // (Ok para turno o asignación en la Agenda) llegó después de su objetivo desde
-          // que el auto quedó listo. Si se contactó a tiempo: agenda llena o fecha del cliente.
-          const limT = addBusinessDaysSLA(u.OKd, OBJ.turno || 0);
+        const listo = u.OKd > ini ? u.OKd : ini;
+        const limT = addBusinessDaysSLA(listo, OBJ.turno || 0);
+        // días que el auto todavía no estaba listo (después del plazo) vs. días que tardó la entrega ya listo
+        const dArea = listo > lim ? (diasHabilesSLA(lim, listo) || 0) : 0;
+        const dEnt = u.E > limT ? (diasHabilesSLA(limT, u.E) || 0) : 0;
+        if (dArea > 0 && dArea >= dEnt){
+          const prio = ['bloqueo','arribo','averia','accesorios','alistaje','geac','credito','gi','patente'];
+          const B = u.etapas.filter(e => e.end && e.end.getTime() === listo.getTime() && e.key !== 'pagofab' && e.key !== 'certificado')
+            .sort((x, y) => prio.indexOf(x.key) - prio.indexOf(y.key))[0];
+          resp = 'previa'; prev = B ? B.area : 'otra';
+        } else {
+          // El auto estaba listo: culpa propia SOLO si se demoró en contactar / dar el turno
           const fC0 = entMid(fechaContactacion(u.r)), ti = turnoInfo(u.r), fA = ti && ti.asignado ? entMid(ti.asignado) : null;
           const fLl = fC0 && fA ? (fC0 < fA ? fC0 : fA) : (fC0 || fA);
           const pl = ti && ti.primerLibre ? entMid(ti.primerLibre) : null;
@@ -11073,10 +11080,8 @@
           else if (pl && pl > limT && (diasHabilesSLA(limT, pl) || 0) >= 1){ resp = 'previa'; prev = 'agendallena'; }
           else { resp = 'previa'; prev = 'clienteturno'; }
         }
-        else { resp = 'previa'; const o = Object.entries(u.aporte || {}).filter(([k]) => !ENT_AREAS[k] || ENT_AREAS[k].track !== 'turno').sort((a,b) => b[1] - a[1])[0]; prev = o ? o[0] : (u.causa || 'otra'); }
       }
-      u.te.entrega = {d, fuera, resp, prev, obj: OBJ.plazoEntrega, corridos:false, exp: ini, start:u.OKd, end:fin};
-      }
+      u.te.entrega = {d, fuera, resp, prev, obj: OBJ.plazoEntrega, corridos:false, exp: ini, start:u.OKd, end:u.E};
     }
     return u;
   }
