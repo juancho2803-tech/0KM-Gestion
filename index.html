@@ -2076,6 +2076,49 @@
 
         <div class="panel" style="margin-top:22px;">
           <div class="panel-head">
+            <h3>🧾 Objetivo mensual de facturaciones por marca</h3>
+            <div class="hint">Facturaciones reales = autos con Fecha Venta en el mes · objetivos editables — se guardan al salir del campo, compartidos para todos</div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr id="ofacTableHead"><th class="col-marca">Marca</th></tr></thead>
+              <tbody id="ofacTableBody"></tbody>
+            </table>
+          </div>
+          <div class="filter-row" style="margin-top:12px;">
+            <div class="pill-group">
+              <span class="pill-group-label">Marca</span>
+              <div class="pill-list" id="ofacBrandCheckList"></div>
+              <button type="button" class="pill-action" id="ofacBrandSelectAll">Todas</button>
+              <button type="button" class="pill-action" id="ofacBrandSelectNone">Ninguna</button>
+            </div>
+            <div class="segmented" id="ofacVistaSegmented">
+              <button class="active" data-vista="mensual" type="button">Mensual</button>
+              <button data-vista="diaria" type="button">Diaria</button>
+            </div>
+            <select class="month-select" id="ofacMesDiarioSelect" style="display:none;"></select>
+            <div class="pat-brand-card" id="ofacCardReal" style="display:none; cursor:default; min-width:150px;">
+              <div class="brand-name">🧾 Facturados en el mes</div>
+              <div class="brand-count" style="color:var(--blue)" id="ofacRealValue">0</div>
+              <div class="brand-breakdown" id="ofacRealSub"></div>
+            </div>
+            <div class="pat-brand-card" id="ofacCardPct" style="display:none; cursor:default; min-width:150px;">
+              <div class="brand-name">🎯 % Cumplimiento</div>
+              <div class="brand-count" id="ofacPctValue">0%</div>
+              <div class="brand-breakdown" id="ofacPctSub"></div>
+            </div>
+            <div class="pat-brand-card" id="ofacCardHoy" style="display:none; cursor:default; min-width:150px;">
+              <div class="brand-name">📌 Objetivo de hoy</div>
+              <div class="brand-count" style="color:var(--amber)" id="ofacHoyValue">—</div>
+              <div class="brand-breakdown" id="ofacHoySub"></div>
+              <div class="brand-breakdown" id="ofacLinealSub" style="font-size:10px; opacity:0.75; margin-top:2px;"></div>
+            </div>
+          </div>
+          <div class="chart-box" style="height:200px; margin-top:12px;"><canvas id="ofacChart"></canvas></div>
+        </div>
+
+        <div class="panel" style="margin-top:22px;">
+          <div class="panel-head">
             <h3>Seguimiento SLA · Facturación → Patentamiento → Entrega</h3>
             <div class="hint">Proyección por días hábiles (Córdoba 2-3dh · Otras provincias 10-11dh · Sur patagónico 15-16dh · Patentamiento→Entrega +4dh)</div>
           </div>
@@ -5843,7 +5886,8 @@
       flashInputFeedback(inputEl, true);
     }).catch(err => {
       console.error('Error guardando objetivo:', err);
-      showToast(`⚠️ No se guardó el objetivo de ${PATENTADOS_BRAND_LABELS[marca] || marca} (${monthLabel(mes)}): ${err.message || 'error de conexión'}`, true);
+      const mk = marca.replace(/^FAC:/, '');
+      showToast(`⚠️ No se guardó el objetivo de ${marca.startsWith('FAC:') ? 'facturación ' : ''}${PATENTADOS_BRAND_LABELS[mk] || mk} (${monthLabel(mes)}): ${err.message || 'error de conexión'}`, true);
       flashInputFeedback(inputEl, false);
     });
   }
@@ -6052,9 +6096,113 @@
     });
   }
 
+  // ---------- Objetivos de FACTURACIÓN (mismo esquema que patentamiento) ----------
+  // Se guardan en la misma hoja de objetivos con la marca prefijada "FAC:" (no pisa los de patentamiento).
+  const OFAC_PREF = 'FAC:';
+  let ofacChartInstance = null, ofacSelectedBrands = new Set(CAR_BRANDS), ofacVista = 'mensual', ofacMesDiario = null, ofacReady = false;
+  const ofacObj = (marca, mes) => OBJETIVOS.get(objKey(OFAC_PREF + marca, mes)) || 0;
+  function ofacRealPass(r){
+    const marca = (r['Marca'] || '').toString().trim().toUpperCase();
+    return ofacSelectedBrands.has(marca) && !!(r['Fecha Venta'] || '').toString().trim();
+  }
+  function ofacInit(){
+    if (ofacReady) return; ofacReady = true;
+    const list = $('ofacBrandCheckList');
+    list.innerHTML = CAR_BRANDS.map(b => `<button type="button" class="active" data-brand="${b}">${escapeHtml(PATENTADOS_BRAND_LABELS[b] || b)}</button>`).join('');
+    list.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+      const b = btn.dataset.brand;
+      if (ofacSelectedBrands.has(b)){ ofacSelectedBrands.delete(b); btn.classList.remove('active'); } else { ofacSelectedBrands.add(b); btn.classList.add('active'); }
+      renderOfacChart();
+    }));
+    $('ofacBrandSelectAll').addEventListener('click', () => { ofacSelectedBrands = new Set(CAR_BRANDS); list.querySelectorAll('button').forEach(b => b.classList.add('active')); renderOfacChart(); });
+    $('ofacBrandSelectNone').addEventListener('click', () => { ofacSelectedBrands = new Set(); list.querySelectorAll('button').forEach(b => b.classList.remove('active')); renderOfacChart(); });
+    document.querySelectorAll('#ofacVistaSegmented button').forEach(btn => btn.addEventListener('click', () => {
+      ofacVista = btn.dataset.vista;
+      document.querySelectorAll('#ofacVistaSegmented button').forEach(b => b.classList.toggle('active', b === btn));
+      $('ofacMesDiarioSelect').style.display = ofacVista === 'diaria' ? '' : 'none';
+      renderOfacChart();
+    }));
+    const meses = generarMesesObjetivo();
+    const sel = $('ofacMesDiarioSelect');
+    sel.innerHTML = meses.map(m => `<option value="${m}">${monthLabel(m)}</option>`).join('');
+    const hoy = monthKey(new Date());
+    ofacMesDiario = meses.includes(hoy) ? hoy : meses[3];
+    sel.value = ofacMesDiario;
+    sel.addEventListener('change', e => { ofacMesDiario = e.target.value; renderOfacChart(); });
+    $('ofacTableBody').addEventListener('focusout', e => {
+      if (!e.target.classList.contains('ofac-input')) return;
+      const marca = e.target.dataset.marca, mes = e.target.dataset.mes;
+      const val = parseInt(e.target.value, 10), objetivo = isNaN(val) ? 0 : val;
+      OBJETIVOS.set(objKey(OFAC_PREF + marca, mes), objetivo);
+      saveObjetivoValue(OFAC_PREF + marca, mes, objetivo, e.target);
+      renderOfacChart();
+    });
+  }
+  function renderOfacTable(){
+    const meses = generarMesesObjetivo();
+    $('ofacTableHead').innerHTML = '<th class="col-marca">Marca</th>' + meses.map(m => `<th>${monthLabel(m)}</th>`).join('');
+    $('ofacTableBody').innerHTML = CAR_BRANDS.map(marca => `<tr><td class="col-marca">${escapeHtml(PATENTADOS_BRAND_LABELS[marca] || marca)}</td>` +
+      meses.map(m => { const v = OBJETIVOS.get(objKey(OFAC_PREF + marca, m)); return `<td><input type="number" class="obj-input ofac-input" min="0" step="1" data-marca="${marca}" data-mes="${m}" value="${v === undefined || v === null ? '' : v}"></td>`; }).join('') + '</tr>').join('');
+  }
+  function renderOfacChart(){
+    if (!$('ofacChart')) return;
+    const dimColor = getComputedStyle(document.body).getPropertyValue('--text-dim');
+    const ctx = $('ofacChart').getContext('2d');
+    if (ofacChartInstance) ofacChartInstance.destroy();
+    if (ofacVista === 'mensual'){
+      ['ofacCardReal','ofacCardPct','ofacCardHoy'].forEach(id => $(id).style.display = 'none');
+      const meses = generarMesesObjetivo();
+      const real = {};
+      ALL_ROWS.forEach(r => { if (!ofacRealPass(r)) return; const d = parseDateFlexible(r['Fecha Venta']); if (!d) return; const k = monthKey(d); real[k] = (real[k] || 0) + 1; });
+      const obj = m => { let t = 0; ofacSelectedBrands.forEach(b => t += ofacObj(b, m)); return t; };
+      ofacChartInstance = new Chart(ctx, {
+        data:{ labels: meses.map(monthLabel), datasets:[
+          {type:'bar', label:'Facturaciones reales', data: meses.map(m => real[m] || 0), backgroundColor:'#22c55e', borderRadius:5, maxBarThickness:34},
+          {type:'line', label:'Objetivo', data: meses.map(obj), borderColor:'#ffb020', backgroundColor:'#ffb020', tension:0.25, pointRadius:3, borderWidth:2}
+        ]},
+        options:{ responsive:true, maintainAspectRatio:false,
+          plugins:{ legend:{ position:'bottom', labels:{color:dimColor, boxWidth:12, font:{size:11.5}} } },
+          scales:{ x:{ grid:{display:false}, ticks:{color:dimColor, font:{size:11}} }, y:{ grid:{color:'rgba(128,128,128,0.15)'}, ticks:{color:dimColor} } } }
+      });
+      return;
+    }
+    // Diaria: mismo criterio que patentamiento (objetivo del día recalculado con arrastre)
+    const [y, mo] = ofacMesDiario.split('-').map(Number);
+    const n = new Date(y, mo, 0).getDate(), dias = Array.from({length:n}, (_, i) => i + 1);
+    const realDia = dias.map(() => 0);
+    ALL_ROWS.forEach(r => { if (!ofacRealPass(r)) return; const d = parseDateFlexible(r['Fecha Venta']); if (!d || monthKey(d) !== ofacMesDiario) return; realDia[d.getDate() - 1]++; });
+    let objMes = 0; ofacSelectedBrands.forEach(b => objMes += ofacObj(b, ofacMesDiario));
+    const tot = realDia.reduce((a, b) => a + b, 0), pct = objMes > 0 ? Math.round(tot / objMes * 100) : 0;
+    ['ofacCardReal','ofacCardPct','ofacCardHoy'].forEach(id => $(id).style.display = '');
+    $('ofacRealValue').textContent = tot.toLocaleString('es-AR'); $('ofacRealSub').textContent = monthLabel(ofacMesDiario);
+    $('ofacPctValue').textContent = pct + '%'; $('ofacPctValue').style.color = pct >= 95 ? 'var(--green)' : pct >= 70 ? 'var(--amber)' : 'var(--red)';
+    $('ofacPctSub').textContent = objMes > 0 ? `${tot.toLocaleString('es-AR')} de ${objMes.toLocaleString('es-AR')} objetivo` : 'Sin objetivo cargado para este mes/marca';
+    const habil = dias.map(d => esDiaHabilObj(new Date(y, mo - 1, d)));
+    const nH = habil.filter(Boolean).length, base = nH ? objMes / nH : 0;
+    let arr = 0;
+    const objDia = dias.map((d, i) => { if (!habil[i]) return null; const t = Math.max(0, Math.round(base + arr)); arr += base - realDia[i]; return t; });
+    $('ofacLinealSub').textContent = objMes > 0 ? `Objetivo lineal: ${base.toLocaleString('es-AR', {maximumFractionDigits:1})}/día (${nH} días hábiles)` : '';
+    const hoy = new Date();
+    if (hoy.getFullYear() === y && hoy.getMonth() + 1 === mo){
+      const v = objDia[hoy.getDate() - 1];
+      $('ofacHoyValue').textContent = v === null || v === undefined ? '—' : v.toLocaleString('es-AR');
+      $('ofacHoySub').textContent = v === null || v === undefined ? 'Hoy no es día hábil' : '';
+    } else { $('ofacHoyValue').textContent = '—'; $('ofacHoySub').textContent = `Elegí ${monthLabel(monthKey(hoy))} para ver el de hoy`; }
+    ofacChartInstance = new Chart(ctx, {
+      data:{ labels: dias.map(String), datasets:[
+        {type:'bar', label:'Facturaciones del día', data: realDia, backgroundColor:'#22c55e', borderRadius:4, maxBarThickness:16},
+        {type:'line', label:'Objetivo del día (recalculado)', data: objDia, borderColor:'#ffb020', backgroundColor:'#ffb020', tension:0, pointRadius:2, borderWidth:2, spanGaps:false}
+      ]},
+      options:{ responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{ position:'bottom', labels:{color:dimColor, boxWidth:12, font:{size:11}} } },
+        scales:{ x:{ grid:{display:false}, ticks:{color:dimColor, font:{size:10}}, title:{display:true, text:`Días hábiles de ${monthLabel(ofacMesDiario)}`, color:dimColor} }, y:{ grid:{color:'rgba(128,128,128,0.15)'}, ticks:{color:dimColor} } } }
+    });
+  }
+
   function renderObjetivosSection(){
     renderObjetivosTable();
     renderObjetivosChartActive();
+    try { ofacInit(); renderOfacTable(); renderOfacChart(); } catch(e){ console.error('objetivos facturación', e); }
   }
 
   // ---------- Aceleración ----------
