@@ -2867,7 +2867,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🧩 Objetivo y responsabilidad por área</h3>
-            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Cada área se mide desde la venta (las que dependen de otra, desde que esa debía terminar: certificado desde el pago a fábrica, GEAC desde el patentamiento) hasta que terminó. <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b> el plazo corre desde el patentamiento: si se pasó, la culpa es del área que dejó el auto listo después del plazo, o —si ya estaba listo— propia solo si se demoró en contactar / dar el turno; si no, agenda llena o fecha elegida por el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
+            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Fechas simples: cada área se mide desde la facturación hasta que terminó; las que dependen de un trámite, desde la fecha real de ese trámite (certificado desde el pago a fábrica, gestoría externa desde gestoría interna, GEAC y entrega desde el patentamiento). <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b> el plazo corre desde el patentamiento: si se pasó, la culpa es del área que dejó el auto listo después del plazo, o —si ya estaba listo— propia solo si se demoró en contactar / dar el turno; si no, agenda llena o fecha elegida por el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
           </div>
           <div class="table-scroll"><table class="data-table" id="teAreas"></table></div>
         </div>
@@ -11022,9 +11022,10 @@
     const expStart = k => {
       if (k in expIni) return expIni[k];
       const e = S[k]; let ini = u.fv;
-      if (k === 'certificado') ini = expEnd('pagofab') || u.fv;
-      else if (k === 'geac') ini = expEnd('patente') || u.fv;
-      else if (k === 'patente' && S.gi) ini = expEnd('gi') || u.fv;
+      // Fechas simples: las áreas que dependen de un trámite arrancan en la fecha REAL de ese trámite
+      if (k === 'certificado') ini = (S.pagofab && S.pagofab.end) || u.fv;
+      else if (k === 'geac') ini = (S.patente && S.patente.end) || u.fv;
+      else if (k === 'patente' && S.gi) ini = S.gi.end || u.fv;
       else if (k === 'bloqueo') ini = (e && e.start) || u.fv;
       return (expIni[k] = ini);
     };
@@ -11041,8 +11042,10 @@
       const d = dias(ini, e.end, e.corridos);
       const fuera = d > e.obj;
       let resp = null, prev = null;
+      // Si arranca en la fecha real del trámite previo, todo lo que tardó es propio
+      const desdeReal = e.key === 'certificado' || e.key === 'geac' || (e.key === 'patente' && S.gi);
       if (fuera){
-        if (e.exceso > 0) resp = 'propia';
+        if (e.exceso > 0 || desdeReal) resp = 'propia';
         else { resp = 'previa'; prev = e.pred && S[e.pred] ? S[e.pred].area : 'otra'; }
       }
       u.te[e.key] = {d, fuera, resp, prev, obj: e.obj, corridos: e.corridos, exp: ini, start: e.start, end: e.end};
