@@ -15731,7 +15731,7 @@
           'Fecha entrega': entFmt(d), 'Dato de entrega': origen,
           'Hora / entregador (agenda)': tu ? `${tu.hora} · ${tu.entregador}` : '',
           'Aviso de entrega emitido': t(r, 'Fecha Entrega Unidad') ? 'SI' : 'NO',
-          'Marca': t(r, 'Marca'), 'Interno': i, 'Nro. Operacion': t(r, 'Nro. Operacion'), 'Cliente': t(r, 'Cliente'),
+          'Marca': t(r, 'Marca'), 'Interno': i, 'VIN': t(r, 'Chasis'), 'Nro. Operacion': t(r, 'Nro. Operacion'), 'Cliente': t(r, 'Cliente'),
           'Modelo': t(r, 'Modelo'), 'Color': t(r, 'Color'), 'Dominio': t(r, 'Dominio'), 'Vendedor': t(r, 'Vendedor'), 'Canal': t(r, 'Canal'),
           'Patenta': t(r, 'Patenta?'), 'Fecha Patentamiento': formatDateDisplay(r['Fecha Patentamiento']),
           'Mes patentamiento': fp ? fp.toLocaleDateString('es-AR', {month:'short', year:'numeric'}) : '',
