@@ -15432,6 +15432,7 @@
     return `
       <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:baseline;">
         <h3 style="margin:0;">🔎 ${escapeHtml(i)} · ${escapeHtml(PATENTADOS_BRAND_LABELS[mk] || mk)} ${escapeHtml(fiTxt(r, 'Modelo'))}</h3>
+        ${fiTxt(r, 'Catalogo') ? `<span style="display:inline-block; padding:3px 10px; border-radius:8px; background:var(--surface-2); border:1px solid var(--border); font-weight:600; font-size:13px;" title="Catálogo / versión${fiTxt(r, 'CodCatalogo') ? ' · código ' + escapeHtml(fiTxt(r, 'CodCatalogo')) : ''}">🏷️ ${escapeHtml(fiTxt(r, 'Catalogo'))}</span>` : ''}
         <span class="hint">${escapeHtml(fiTxt(r, 'Color'))} · VIN ${escapeHtml(fiTxt(r, 'Chasis'))}</span>
       </div>
       <div style="margin:8px 0 10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${estado}
@@ -15504,7 +15505,7 @@
     else if (res.length === 1) box.innerHTML = fiRender(res[0]);
     else box.innerHTML = `<div class="an-sub">${res.length} coincidencias — elegí una</div>` + res.map(r => `<div class="ag-pend fi-res" data-interno="${escapeHtml(fiTxt(r, 'Interno'))}" style="grid-template-columns:70px 1fr;">
         <span class="i">${escapeHtml(fiTxt(r, 'Interno'))}</span><span>${escapeHtml(fiTxt(r, 'Cliente') || '(sin cliente)')}</span>
-        <span class="s">${escapeHtml(fiTxt(r, 'Marca'))} · ${escapeHtml(fiTxt(r, 'Modelo'))} · ${escapeHtml(fiTxt(r, 'Dominio') || 'sin dominio')} · ${escapeHtml(categorize(r))}${isEntregado(r) ? ' · entregado' : ''}</span></div>`).join('');
+        <span class="s">${escapeHtml(fiTxt(r, 'Marca'))} · ${escapeHtml(fiTxt(r, 'Catalogo') || fiTxt(r, 'Modelo'))} · ${escapeHtml(fiTxt(r, 'Dominio') || 'sin dominio')} · ${escapeHtml(categorize(r))}${isEntregado(r) ? ' · entregado' : ''}</span></div>`).join('');
     $('fiModal').style.display = 'flex';
   }
   if ($('fiInput')){
