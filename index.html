@@ -10969,7 +10969,8 @@
     ['credito', '💳 Liquidación del crédito', u => teUp(u.r, 'Credito?') === 'SI' ? teDt(u.r, 'Fecha Liquidacion Credito') : null],
     ['gi', '🏢 Gestoría interna (listo)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? (teDt(u.r, 'Fecha Listo GI') || teDt(u.r, 'Fecha Entrega Tramite GE')) : (teDt(u.r, 'Fecha Gestoria') || teDt(u.r, 'Fecha Listo GI'))],
     ['patente', '🏛️ Patentamiento', u => u.P, 'fac'],
-    ['geac', '📋 Carpeta a GEAC', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? teDt(u.r, 'Fecha Entrega Tramite a GEAC') : null]
+    // GEAC: la carpeta sale después del patentamiento → solo se mide desde el patentamiento
+    ['geac', '📋 Carpeta a GEAC (solo desde patentamiento)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? teDt(u.r, 'Fecha Entrega Tramite a GEAC') : null, 'pat']
   ];
   // días desde ini hasta fin: null si no hay fin · -1 si terminó antes del inicio
   const teDiasAF = (ini, fin) => (!ini || !fin) ? null : (fin < ini ? -1 : (diasHabilesSLA(ini, fin) || 0));
