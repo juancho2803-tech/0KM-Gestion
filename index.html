@@ -4368,7 +4368,20 @@
   let ACC_ALL_BRANDS = [];
   let accSelectedBrands = new Set();
   let accEstadoFilter = new Set(['listos','sinReingreso','sinEnviar']);
-  let accSoloBloqueados = false; // toggle: al activarlo, la tabla muestra SOLO los bloqueados (fuera de DQ o sin alistar)
+  let accSoloBloqueados = false; // (compat) — ahora se usa accPendVista
+  // Pendientes de accesorizar: null = sin filtro · 'mover' = los que Accesorios puede mover ya ·
+  // 'frenados' = todos los frenados · 'f:<motivo>' = frenados por ese motivo
+  let accPendVista = null, ACC_PEND = null;
+  // Qué frena a un auto pendiente de accesorizar (puede tener varios motivos; el orden es el del proceso)
+  const ACC_FRENOS = [
+    {k:'arribo',   l:'🚛 Sin arribar',                     f:r => !(r['Fecha Arribo Unidad'] || '').toString().trim()},
+    {k:'alistaje', l:'🧹 Sin alistar',                     f:r => !isAlistado(r)},
+    {k:'averia',   l:'⚠️ Avería abierta (Ford)',          f:r => (r['Marca'] || '').toString().trim().toUpperCase() === 'FORD' && hasAveria(r)},
+    {k:'ubic',     l:'📍 No está en pre-entrega',          f:r => !accEnPreEntrega(r)}
+  ];
+  function accEnPreEntrega(r){ const u = (r['Ubicacion'] || '').toString().trim().toUpperCase(); return u.includes('PRE-ENTREGA') || u.includes('PRE ENTREGA') || u.includes('PREENTREGA'); }
+  function accFrenos(r){ return ACC_FRENOS.filter(x => x.f(r)).map(x => x.k); }
+  function accPuedeMover(r){ return !accesoriosEnviados(r) && accFrenos(r).length === 0; }
   let accSearchTerm = '';
   let accCurrentPage = 1;
   let accPageSize = 50;
@@ -4469,9 +4482,13 @@
     // De los que faltan accesorizar, cuáles están bloqueados porque el auto ni siquiera
     // está en D.Quirós, o porque todavía no está alistado (un auto puede estar bloqueado
     // por las dos razones a la vez).
-    const bloqueadosRows = sinEnviarRows.filter(r => isFueraDQ(r) || !isAlistado(r));
-    const bloqueadosPorDQ = bloqueadosRows.filter(r => isFueraDQ(r)).length;
-    const bloqueadosPorAlistaje = bloqueadosRows.filter(r => !isAlistado(r)).length;
+    const moverRows = sinEnviarRows.filter(accPuedeMover);
+    const frenadosRows = sinEnviarRows.filter(r => !accPuedeMover(r));
+    // motivo principal = el primero del proceso que lo frena (cada auto cuenta una sola vez)
+    const porFreno = {}; ACC_FRENOS.forEach(x => porFreno[x.k] = []);
+    frenadosRows.forEach(r => { const k = accFrenos(r)[0]; if (k) porFreno[k].push(r); });
+    const ubicFuera = {}; porFreno.ubic.forEach(r => { const u = (r['Ubicacion'] || '').toString().trim() || 'Sin ubicación'; ubicFuera[u] = (ubicFuera[u] || 0) + 1; });
+    const vSel = v => accPendVista === v;
 
     const cards = [
       {estado:'listos', label:'✅ Listos', value:totalListos, color:'var(--green)'},
@@ -4485,16 +4502,22 @@
         <div class="brand-breakdown">de ${universo.length.toLocaleString('es-AR')} que necesitan accesorios</div>
       </div>
     `).join('') + `
-      <div class="pat-brand-card acc-bloqueados-toggle ${accSoloBloqueados ? 'active' : ''}" style="cursor:pointer; background:rgba(255,92,77,0.08); border-color:${accSoloBloqueados ? 'var(--red)' : 'rgba(255,92,77,0.3)'}; ${accSoloBloqueados ? 'box-shadow:0 0 0 2px var(--red) inset;' : ''}">
-        <div class="brand-name">🚧 Bloqueados para accesorizar</div>
-        <div class="brand-count" style="color:var(--red)">${bloqueadosRows.length.toLocaleString('es-AR')}</div>
-        <div class="brand-breakdown">📍 ${bloqueadosPorDQ} fuera de DQ · 🧹 ${bloqueadosPorAlistaje} sin alistar${accSoloBloqueados ? ' · (filtrando tabla — clic para volver)' : ' · clic para ver en la tabla'}</div>
+      <div class="pat-brand-card acc-pend-vista" data-vista="mover" style="cursor:pointer; background:rgba(34,197,94,0.08); border-color:${vSel('mover') ? 'var(--green)' : 'rgba(34,197,94,0.35)'}; ${vSel('mover') ? 'box-shadow:0 0 0 2px var(--green) inset;' : ''}" title="Pendientes de accesorizar que ya están alistados y en pre-entrega (y sin avería abierta en Ford): Accesorios los puede mover ya">
+        <div class="brand-name">🟢 Pendientes que pueden mover</div>
+        <div class="brand-count" style="color:var(--green)">${moverRows.length.toLocaleString('es-AR')}</div>
+        <div class="brand-breakdown">alistados + en pre-entrega · ${totalSinEnviar ? Math.round(moverRows.length / totalSinEnviar * 100) : 0}% de los pendientes${vSel('mover') ? ' · (filtrando tabla — clic para volver)' : ' · clic para ver en la tabla'}</div>
+      </div>
+      <div class="pat-brand-card acc-pend-vista" data-vista="frenados" style="cursor:pointer; background:rgba(255,92,77,0.08); border-color:${(accPendVista || '').match(/^(frenados|f:)/) ? 'var(--red)' : 'rgba(255,92,77,0.3)'}; ${(accPendVista || '').match(/^(frenados|f:)/) ? 'box-shadow:0 0 0 2px var(--red) inset;' : ''}" title="Pendientes de accesorizar que todavía no pueden ir: se cuenta el primer motivo del proceso que los frena">
+        <div class="brand-name">🚧 Pendientes frenados</div>
+        <div class="brand-count" style="color:var(--red)">${frenadosRows.length.toLocaleString('es-AR')}</div>
+        <div class="brand-breakdown" style="display:flex; flex-direction:column; gap:3px; margin-top:4px;">${ACC_FRENOS.filter(x => porFreno[x.k].length).map(x => `<span class="acc-pend-vista" data-vista="f:${x.k}" style="cursor:pointer; ${vSel('f:' + x.k) ? 'font-weight:700; text-decoration:underline;' : ''}" title="${x.k === 'ubic' ? escapeHtml(Object.entries(ubicFuera).sort((a,b) => b[1] - a[1]).map(([u, n]) => u + ': ' + n).join(' · ')) : ''}">${x.l}: <b>${porFreno[x.k].length.toLocaleString('es-AR')}</b></span>`).join('')}${accPendVista ? '<span class="hint">(filtrando tabla — clic de nuevo para volver)</span>' : ''}</div>
       </div>
     `;
+    ACC_PEND = {mover: moverRows, frenados: frenadosRows, porFreno};
 
     let rows;
-    if (accSoloBloqueados){
-      rows = bloqueadosRows;
+    if (accPendVista){
+      rows = accPendVista === 'mover' ? moverRows : (accPendVista === 'frenados' ? frenadosRows : (porFreno[accPendVista.slice(2)] || []));
     } else {
       rows = universo.filter(r => {
         if (!accEstadoFilter.has(accEstadoDeRow(r))) return false;
@@ -4536,7 +4559,8 @@
           ? `<span class="badge-entrega ok">✅ Listos</span>`
           : estado === 'sinReingreso'
             ? `<span class="badge-entrega pend">⏳ Sin reingreso</span>`
-            : `<span class="badge-entrega bad">⬜ Pendiente de accesorizar</span>`;
+            : (accPuedeMover(r) ? `<span class="badge-entrega ok" title="Alistado y en pre-entrega: se puede mandar">🟢 Pendiente · puede ir</span>`
+              : `<span class="badge-entrega bad" title="${escapeHtml(accFrenos(r).map(k => ACC_FRENOS.find(x => x.k === k).l).join(' · '))}">🚧 Pendiente · ${escapeHtml(ACC_FRENOS.find(x => x.k === accFrenos(r)[0]).l)}</span>`);
         const interno = (r['Interno'] || '').toString().trim();
         const obsRec = OBSERVATIONS.get(obsKey(interno, 'accesorios')) || {};
         const obsVal = escapeHtml(obsRec.observacion || '');
@@ -4571,8 +4595,10 @@
   $('accesoriosKpis').addEventListener('click', e => {
     const card = e.target.closest('.pat-brand-card');
     if (!card) return;
-    if (card.classList.contains('acc-bloqueados-toggle')){
-      accSoloBloqueados = !accSoloBloqueados;
+    const pv = e.target.closest('.acc-pend-vista');
+    if (pv){
+      const v = pv.dataset.vista;
+      accPendVista = accPendVista === v ? null : v;
       accCurrentPage = 1;
       renderAccesoriosSection();
       return;
@@ -4608,6 +4634,7 @@
     return ACC_SORTED_ROWS.map(r => {
       const estado = accEstadoDeRow(r);
       const estadoLabel = estado === 'listos' ? 'Listos' : estado === 'sinReingreso' ? 'Sin reingreso' : 'Pendiente de accesorizar';
+      const frenos = estado === 'sinEnviar' ? accFrenos(r).map(k => ACC_FRENOS.find(x => x.k === k).l.replace(/^\S+\s/, '')) : [];
       return {
         'Marca': r['Marca'] || '',
         'Interno': r['Interno'] || '',
@@ -4619,6 +4646,7 @@
         'Fecha Turno Alistaje': formatDateDisplay(r['Fecha Turno Alistaje']),
         'Averia': hasAveria(r) ? 'SI' : 'NO',
         'Estado Accesorios': estadoLabel,
+        'Puede ir / Qué lo frena': estado === 'sinEnviar' ? (frenos.length ? frenos.join(' · ') : 'Puede ir (alistado + pre-entrega)') : '',
         'Fecha Envio Accesorios': formatDateDisplay(r['Fecha Envio a Accesorios']),
         'Fecha Regreso Accesorios': formatDateDisplay(r['Fecha Regreso de Accesorios'])
       };
@@ -4646,6 +4674,7 @@
     $('accBrandSelectAll').click();
     $('accEstadoSelectAll').click();
     if (accSearchTerm){ accSearchTerm = ''; $('accSearchInput').value = ''; }
+    accPendVista = null;
     accCurrentPage = 1;
     renderAccesoriosSection();
   });
@@ -6642,7 +6671,14 @@
               📅 ${enCurso.filter(r => (r.row['Fecha Turno Alistaje'] || '').toString().trim() !== '').length} con turno<br>
               ❌ ${enCurso.filter(r => (r.row['Fecha Turno Alistaje'] || '').toString().trim() === '').length} sin turno
             </div>
-          ` : `<div class="dh-sub">promedio completados: ${promedio} ${unidad}</div>`}
+          ` : (prefix === 'Accesorios' && extra && extra.accPend) ? (() => { const a = extra.accPend; const fr = a.frenos.reduce((t, x) => t + x.n, 0); return `
+            <div style="font-size:11.5px; margin-top:6px; border-top:1px solid var(--border); padding-top:6px; text-align:left; line-height:1.55;">
+              <b>${a.total}</b> sin entregar y sin regreso:<br>
+              🔧 En el taller: <b>${a.taller}</b><br>
+              <span style="color:var(--green);">🟢 Pueden mover (alistado + pre-entrega): <b>${a.mover}</b></span><br>
+              <span style="color:var(--red);">🚧 Frenados: <b>${fr}</b></span>${a.frenos.map(x => `<br>&nbsp;&nbsp;&nbsp;${x.l}: <b>${x.n}</b>`).join('')}
+              ${a.entregadosSinRegreso ? `<br><span class="hint">📝 ${a.entregadosSinRegreso} ya entregados sin fecha de regreso cargada</span>` : ''}
+            </div>`; })() : `<div class="dh-sub">promedio completados: ${promedio} ${unidad}</div>`}
         </div>
       `;
       filteredCompletados = completados.filter(c => filtro.has(c.dias <= objetivoDias ? 'cumple' : 'incumple'));
@@ -7062,7 +7098,16 @@
       return true;
     });
     const accesoriosRes = computeAceleracion(accesoriosUniversoAcel, acelInicioAccesorios, 'Fecha Regreso de Accesorios', acelAccesoriosExcusado);
-    renderAcelPanel('Accesorios', accesoriosRes, 2, undefined, ACEL_COLS_ACCESORIOS);
+    // Pendientes de accesorizar (sin entregar y sin regreso): en taller / pueden mover / frenados
+    const accPendAcel = accesoriosUniversoAcel.filter(r => !isEntregado(r) && !(r['Fecha Regreso de Accesorios'] || '').toString().trim());
+    const accPendInfo = {
+      total: accPendAcel.length,
+      taller: accPendAcel.filter(r => accesoriosEnviados(r)).length,
+      mover: accPendAcel.filter(r => accPuedeMover(r)).length,
+      frenos: ACC_FRENOS.map(x => ({l: x.l, n: accPendAcel.filter(r => !accesoriosEnviados(r) && accFrenos(r)[0] === x.k).length})).filter(x => x.n),
+      entregadosSinRegreso: accesoriosUniversoAcel.filter(r => isEntregado(r) && accesoriosEnviados(r) && !(r['Fecha Regreso de Accesorios'] || '').toString().trim()).length
+    };
+    renderAcelPanel('Accesorios', accesoriosRes, 2, undefined, ACEL_COLS_ACCESORIOS, {accPend: accPendInfo});
     try { renderAccesoriosDatos(); } catch(e){ console.error('renderAccesoriosDatos', e); }
 
     // Pago a fábrica → Certificado: días CORRIDOS (48-72hs aprox.)
