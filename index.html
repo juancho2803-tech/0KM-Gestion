@@ -1972,6 +1972,7 @@
           <button class="subtab-btn" data-subtab="geac" type="button">📋 GEAC</button>
           <button class="subtab-btn" data-subtab="credito" type="button">💳 Créditos</button>
           <button class="subtab-btn" data-subtab="entregasacel" type="button">⏱️ Tiempos Áreas</button>
+          <button class="subtab-btn" data-subtab="tiemposent" type="button">🚚 Tiempos entrega</button>
           <button class="subtab-btn" data-subtab="informegerman" type="button">📈 Informe Germán</button>
         </div>
       </div>
@@ -2818,6 +2819,60 @@
           <div id="entTextoBox"></div>
         </div>
       </div><!-- /sub Entregas (Aceleración) -->
+
+      <div class="subtab-content" id="subTiemposEnt">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>🚚 Tiempos de entrega por rango de días</h3>
+            <div class="hint">Días hábiles (sin sábados, domingos ni feriados) hasta la entrega = fecha del turno (Audi: Fecha Entrega Unidad). Dos metodologías: desde la <b>facturación</b> y desde el <b>patentamiento</b>. Solo autos con chasis válido y turno ya cumplido · "1 a 2" incluye la entrega en el mismo día.</div>
+          </div>
+          <div class="filter-row" style="gap:10px; flex-wrap:wrap; align-items:center;">
+            <div class="pill-group"><span class="pill-group-label">Rango por</span>
+              <select id="teRangoPor" class="month-select"><option value="E">Fecha de entrega</option><option value="fv">Fecha de facturación</option><option value="P">Fecha de patentamiento</option></select></div>
+            <div class="pill-group"><span class="pill-group-label">Desde</span><input type="date" id="teDesde" class="month-select" style="padding:5px 8px;"></div>
+            <div class="pill-group"><span class="pill-group-label">Hasta</span><input type="date" id="teHasta" class="month-select" style="padding:5px 8px;"></div>
+            <div class="segmented" id="tePreset">
+              <button type="button" data-v="mes">Este mes</button>
+              <button type="button" data-v="mesant">Mes anterior</button>
+              <button type="button" data-v="3m">Últimos 3 meses</button>
+              <button type="button" data-v="anio">Este año</button>
+            </div>
+          </div>
+          <div class="filter-row" style="gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+            <div class="pill-group"><span class="pill-group-label">Marca</span><div class="pill-list" id="teBrandList"></div></div>
+            <div class="pill-group"><span class="pill-group-label">Unidad de negocio</span><div class="pill-list" id="teCanalList"></div></div>
+            <div class="pill-group"><span class="pill-group-label">Invitado</span><div class="pill-list" id="teInvList"><button type="button" class="active" data-v="si">Sí</button><button type="button" class="active" data-v="no">No</button></div></div>
+          </div>
+          <div class="ent-kpis" id="teKpis" style="margin-top:12px;"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>📊 Distribución de las entregas</h3>
+            <div class="hint">Cuántos autos y qué % se entregaron en cada rango · clic en un número para ver los autos</div>
+          </div>
+          <div class="table-scroll"><table class="data-table" id="teDist"></table></div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:14px 0 6px;">
+            <b>Desglose por</b>
+            <div class="segmented" id="teDesgPor"><button type="button" class="active" data-v="marca">Marca</button><button type="button" data-v="canal">Unidad de negocio</button><button type="button" data-v="inv">Invitado</button></div>
+            <div class="segmented" id="teDesgMet"><button type="button" class="active" data-v="fac">Desde facturación</button><button type="button" data-v="pat">Desde patentamiento</button></div>
+          </div>
+          <div class="table-scroll"><table class="data-table" id="teDesg"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h3>🧩 Tiempos por área y responsabilidad</h3>
+            <div class="hint">Mismas reglas que Tiempos Áreas: cada área se mide <b>desde que pudo empezar</b> (ej.: accesorios desde la venta, el arribo o el alistaje, lo último) hasta que terminó. <b>Fuera de rango</b> = terminó después de lo esperado si toda la cadena hubiera cumplido. Si el área cumplió su propio objetivo pero igual cayó fuera de rango, la responsabilidad es del <b>área previa</b> que la hizo arrancar tarde (ej.: accesorios fuera de rango por un alistaje tardío).</div>
+          </div>
+          <div class="table-scroll"><table class="data-table" id="teAreas"></table></div>
+        </div>
+        <div class="panel" id="teDetPanel" style="display:none;">
+          <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <h3 id="teDetTit"></h3>
+            <button type="button" class="page-btn" id="teDetCerrar">✕ Cerrar</button>
+          </div>
+          <div class="table-scroll"><table class="data-table" id="teDet"></table></div>
+        </div>
+      </div>
 
       <div class="subtab-content" id="subInformeGerman">
         <div class="panel">
@@ -10880,8 +10935,260 @@
     });
   })();
 
+
+  // ================= Aceleración › Tiempos entrega =================
+  // Entregas por rango de días hábiles (desde facturación y desde patentamiento) y el mismo
+  // análisis por área, con la responsabilidad separada entre el área y la previa que la demoró.
+  const TE_BUCKETS = [{l:'1 a 2 días', min:-1, max:2}, {l:'3 a 4 días', min:3, max:4}, {l:'5 a 6 días', min:5, max:6}, {l:'7 a 8 días', min:7, max:8}, {l:'9 o más', min:9, max:1e9}];
+  const TE_BCOL = ['#22c55e', '#84cc16', '#f59e0b', '#f97316', '#ef4444'];
+  const teBucket = n => TE_BUCKETS.findIndex(b => n >= b.min && n <= b.max);
+  const TE = {exBrand:new Set(), exCanal:new Set(), inv:new Set(['si','no']), desgPor:'marca', desgMet:'fac', sel:null, cacheRef:null, cache:null, ready:false};
+  const TE_ETAPAS = [
+    ['arribo', 'Arribo de la unidad', '🚛'], ['alistaje', 'Alistaje', '🧹'], ['averia', 'Resolución de avería', '⚠️'], ['accesorios', 'Accesorios', '🎒'],
+    ['pagofab', 'Pago a fábrica', '🏭'], ['certificado', 'Certificado de fábrica', '📄'], ['credito', 'Liquidación del crédito', '💳'],
+    ['gi', 'Gestoría interna', '🏢'], ['patente', 'Gestoría externa / patentamiento', '🏛️'], ['geac', 'Carpeta GEAC', '📋'],
+    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (auto listo → turno)', '📅']
+  ];
+  const teISO = d => d ? d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') : '';
+  const teParseISO = v => { if (!v) return null; const [y,m,d] = v.split('-').map(Number); return new Date(y, m-1, d); };
+  const teN = n => n.toLocaleString('es-AR');
+  const tePct = (n, t) => t ? Math.round(n / t * 100) : 0;
+
+  function teUnits(){
+    if (TE.cacheRef === ALL_ROWS && TE.cache) return TE.cache;
+    const out = [];
+    ALL_ROWS.forEach(r => { let u = null; try { u = entAnalizar(r); } catch(e){} if (u) out.push(teEnriquecer(u)); });
+    TE.cacheRef = ALL_ROWS; TE.cache = out;
+    return out;
+  }
+  function teEnriquecer(u){
+    const P = entMid(parseDateFlexible(u.r['Fecha Patentamiento']));
+    u.P = P && P <= u.E ? P : null;
+    u.dFac = diasHabilesSLA(u.fv, u.E) || 0;
+    u.dPatE = u.P ? (diasHabilesSLA(u.P, u.E) || 0) : null;
+    u.canalTE = u.canal;
+    u.invTE = isInvitado(u.r) ? 'si' : 'no';
+    // ---- por área: días propios, fuera de rango y responsabilidad ----
+    const OBJ = entObjetivos();
+    const S = {}; u.etapas.forEach(e => { S[e.key] = e; });
+    const add = (d, n, corr) => corr ? addDays(d, n) : addBusinessDaysSLA(d, n);
+    const exp = {};   // fin esperado si toda la cadena cumplía
+    const expEnd = k => {
+      if (k in exp) return exp[k];
+      const e = S[k]; if (!e || e.obj === null || e.obj === undefined) return (exp[k] = null);
+      let ini = u.fv;
+      if (k === 'certificado') ini = expEnd('pagofab') || u.fv;
+      else if (k === 'geac') ini = expEnd('patente') || u.fv;
+      else if (k === 'patente' && S.gi) ini = expEnd('gi') || u.fv;
+      else if (k === 'bloqueo') ini = e.start || u.fv;
+      return (exp[k] = add(ini, e.obj, e.corridos));
+    };
+    u.te = {};
+    u.etapas.forEach(e => {
+      if (!e.end || !e.start) return;
+      const propios = e.corridos ? Math.max(0, Math.round((e.end - e.start) / 864e5)) : (diasHabilesSLA(e.start, e.end) || 0);
+      const lim = expEnd(e.key);
+      const fuera = !!(lim && e.end > lim && (diasHabilesSLA(lim, e.end) || 0) >= 1);
+      let resp = null, prev = null;
+      if (fuera){
+        if (e.exceso > 0) resp = 'propia';
+        else { resp = 'previa'; prev = e.pred && S[e.pred] ? S[e.pred].area : 'otra'; }
+      }
+      u.te[e.key] = {d: propios, fuera, resp, prev, obj: e.obj, corridos: e.corridos, start: e.start, end: e.end};
+    });
+    // Entrega: desde que el auto quedó listo hasta el turno; fuera de rango = entregado fuera de plazo
+    if (u.OKd){
+      const d = u.E > u.OKd ? (diasHabilesSLA(u.OKd, u.E) || 0) : 0;
+      const propia = d > (OBJ.turno || 0);
+      let resp = null, prev = null;
+      if (u.tarde){
+        if (propia) resp = 'propia';
+        else { resp = 'previa'; const o = Object.entries(u.aporte || {}).filter(([k]) => !ENT_AREAS[k] || ENT_AREAS[k].track !== 'turno').sort((a,b) => b[1] - a[1])[0]; prev = o ? o[0] : (u.causa || 'otra'); }
+      }
+      u.te.entrega = {d, fuera: u.tarde, resp, prev, obj: OBJ.turno || 0, corridos:false, start:u.OKd, end:u.E};
+    }
+    return u;
+  }
+
+  function teInitUI(){
+    if (TE.ready) return; TE.ready = true;
+    const hoy = new Date();
+    $('teDesde').value = teISO(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+    $('teHasta').value = teISO(hoy);
+    ['teDesde','teHasta','teRangoPor'].forEach(id => $(id).addEventListener('change', () => { $('tePreset').querySelectorAll('button').forEach(b => b.classList.remove('active')); renderTiemposEnt(); }));
+    $('tePreset').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      const h = new Date(); let d0, d1 = h;
+      if (b.dataset.v === 'mes') d0 = new Date(h.getFullYear(), h.getMonth(), 1);
+      else if (b.dataset.v === 'mesant'){ d0 = new Date(h.getFullYear(), h.getMonth() - 1, 1); d1 = new Date(h.getFullYear(), h.getMonth(), 0); }
+      else if (b.dataset.v === '3m') d0 = new Date(h.getFullYear(), h.getMonth() - 2, 1);
+      else d0 = new Date(h.getFullYear(), 0, 1);
+      $('teDesde').value = teISO(d0); $('teHasta').value = teISO(d1);
+      $('tePreset').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      renderTiemposEnt();
+    }));
+    $('teInvList').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      const v = b.dataset.v; if (TE.inv.has(v)) TE.inv.delete(v); else TE.inv.add(v);
+      b.classList.toggle('active', TE.inv.has(v)); renderTiemposEnt();
+    }));
+    [['teDesgPor','desgPor'],['teDesgMet','desgMet']].forEach(([id, k]) => $(id).querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      TE[k] = b.dataset.v; $(id).querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); renderTiemposEnt();
+    })));
+    $('teDetCerrar').addEventListener('click', () => { TE.sel = null; $('teDetPanel').style.display = 'none'; });
+    $('teDet').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr && typeof fiAbrir === 'function') fiAbrir(tr.dataset.i); });
+    const onSel = e => { const c = e.target.closest('[data-tesel]'); if (!c) return; TE.sel = JSON.parse(c.dataset.tesel); teRenderDet(); $('teDetPanel').scrollIntoView({behavior:'smooth', block:'start'}); };
+    ['teDist','teDesg','teAreas'].forEach(id => $(id).addEventListener('click', onSel));
+  }
+
+  function tePills(listId, values, exSet, label){
+    const el = $(listId);
+    const key = values.join('|');
+    if (el.dataset.k !== key){
+      el.dataset.k = key;
+      el.innerHTML = values.map(v => `<button type="button" data-v="${escapeHtml(v)}">${escapeHtml(label(v))}</button>`).join('');
+      el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+        const v = b.dataset.v; if (exSet.has(v)) exSet.delete(v); else exSet.add(v); renderTiemposEnt();
+      }));
+    }
+    el.querySelectorAll('button').forEach(b => b.classList.toggle('active', !exSet.has(b.dataset.v)));
+  }
+
+  function teFiltrados(){
+    const all = teUnits();
+    const brandLabel = b => (typeof PATENTADOS_BRAND_LABELS !== 'undefined' && PATENTADOS_BRAND_LABELS[b]) || b;
+    tePills('teBrandList', CAR_BRANDS.filter(b => all.some(u => u.marca === b)), TE.exBrand, brandLabel);
+    tePills('teCanalList', [...new Set(all.map(u => u.canalTE))].sort(), TE.exCanal, v => v);
+    const d0 = teParseISO($('teDesde').value), d1 = teParseISO($('teHasta').value);
+    const por = $('teRangoPor').value;
+    return all.filter(u => {
+      if (TE.exBrand.has(u.marca) || TE.exCanal.has(u.canalTE) || !TE.inv.has(u.invTE)) return false;
+      const f = por === 'fv' ? u.fv : (por === 'P' ? u.P : u.E);
+      if (!f) return false;
+      if (d0 && f < d0) return false;
+      if (d1 && f > d1) return false;
+      return true;
+    });
+  }
+
+  function teDistCell(n, tot, sel, color){
+    const p = tePct(n, tot);
+    if (!n) return `<td style="text-align:center; color:var(--text-faint);">—</td>`;
+    return `<td style="min-width:150px;"><div data-tesel='${JSON.stringify(sel)}' style="cursor:pointer; display:flex; align-items:center; gap:8px;" title="Ver los ${n} autos">
+      <div style="flex:1; height:10px; background:var(--surface-2); border-radius:6px; overflow:hidden;"><div style="width:${Math.max(p,2)}%; height:100%; background:${color};"></div></div>
+      <b style="min-width:34px; text-align:right;">${p}%</b><span class="hint" style="min-width:42px; text-align:right;">${teN(n)}</span></div></td>`;
+  }
+  const teProm = arr => arr.length ? (arr.reduce((s,x) => s + x, 0) / arr.length) : null;
+  const teMed = arr => { if (!arr.length) return null; const a = [...arr].sort((x,y) => x - y); const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m-1] + a[m]) / 2; };
+  const teF1 = v => v === null ? '—' : v.toFixed(1).replace('.', ',');
+
+  function renderTiemposEnt(){
+    if (!$('subTiemposEnt') || !ALL_ROWS) return;
+    teInitUI();
+    const base = teFiltrados();
+    TE.base = base;
+    const fac = base.map(u => u.dFac), pat = base.filter(u => u.dPatE !== null).map(u => u.dPatE);
+    const kpi = (l, v, s, c) => `<div class="ent-kpi" style="--kc:${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+    const en2 = arr => tePct(arr.filter(x => x <= 2).length, arr.length);
+    $('teKpis').innerHTML =
+      kpi('🚚 Entregas analizadas', teN(base.length), `${teN(pat.length)} con patentamiento antes de la entrega`, 'var(--blue)') +
+      kpi('🧾 Facturación → entrega', teF1(teProm(fac)) + ' dh', `promedio · mediana ${teF1(teMed(fac))} dh · ${en2(fac)}% en 1 a 2 días`, 'var(--amber)') +
+      kpi('🪪 Patentamiento → entrega', teF1(teProm(pat)) + ' dh', `promedio · mediana ${teF1(teMed(pat))} dh · ${en2(pat)}% en 1 a 2 días`, 'var(--green)') +
+      kpi('⏰ Fuera de plazo', `${tePct(base.filter(u => u.tarde).length, base.length)}%`, `${teN(base.filter(u => u.tarde).length)} autos · mismo plazo que Tiempos Áreas`, 'var(--red)');
+
+    // ---- Distribución ----
+    const nFac = TE_BUCKETS.map((b, i) => base.filter(u => teBucket(u.dFac) === i).length);
+    const nPat = TE_BUCKETS.map((b, i) => base.filter(u => u.dPatE !== null && teBucket(u.dPatE) === i).length);
+    let h = `<thead><tr><th>Rango (días hábiles)</th><th>🧾 Desde facturación</th><th>Acumulado</th><th>🪪 Desde patentamiento</th><th>Acumulado</th></tr></thead><tbody>`;
+    let acF = 0, acP = 0;
+    TE_BUCKETS.forEach((b, i) => {
+      acF += nFac[i]; acP += nPat[i];
+      h += `<tr><td><span style="display:inline-block; width:10px; height:10px; border-radius:3px; background:${TE_BCOL[i]}; margin-right:6px;"></span><b>${b.l}</b></td>
+        ${teDistCell(nFac[i], fac.length, {m:'fac', b:i}, TE_BCOL[i])}<td style="text-align:center;" class="hint">${tePct(acF, fac.length)}%</td>
+        ${teDistCell(nPat[i], pat.length, {m:'pat', b:i}, TE_BCOL[i])}<td style="text-align:center;" class="hint">${tePct(acP, pat.length)}%</td></tr>`;
+    });
+    h += `<tr style="font-weight:700;"><td>Total · promedio</td><td>${teN(fac.length)} autos · ${teF1(teProm(fac))} dh</td><td></td><td>${teN(pat.length)} autos · ${teF1(teProm(pat))} dh</td><td></td></tr></tbody>`;
+    $('teDist').innerHTML = base.length ? h : '<tbody><tr><td class="hint">Sin entregas en el rango y filtros elegidos</td></tr></tbody>';
+
+    // ---- Desglose ----
+    const brandLabel = b => (typeof PATENTADOS_BRAND_LABELS !== 'undefined' && PATENTADOS_BRAND_LABELS[b]) || b;
+    const grpKey = u => TE.desgPor === 'marca' ? u.marca : (TE.desgPor === 'canal' ? u.canalTE : u.invTE);
+    const grpLbl = k => TE.desgPor === 'marca' ? brandLabel(k) : (TE.desgPor === 'inv' ? (k === 'si' ? 'Con invitado' : 'Sin invitado') : k);
+    const met = TE.desgMet, dias = u => met === 'fac' ? u.dFac : u.dPatE;
+    const grupos = [...new Set(base.map(grpKey))].sort((a, b) => base.filter(u => grpKey(u) === b).length - base.filter(u => grpKey(u) === a).length);
+    let dh = `<thead><tr><th>${TE.desgPor === 'marca' ? 'Marca' : (TE.desgPor === 'canal' ? 'Unidad de negocio' : 'Invitado')}</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th></tr></thead><tbody>`;
+    grupos.forEach(g => {
+      const us = base.filter(u => grpKey(u) === g && dias(u) !== null);
+      if (!us.length) return;
+      dh += `<tr><td><b>${escapeHtml(grpLbl(g))}</b></td><td style="text-align:center;">${teN(us.length)}</td>` + TE_BUCKETS.map((b, i) => {
+        const n = us.filter(u => teBucket(dias(u)) === i).length, p = tePct(n, us.length);
+        return n ? `<td style="text-align:center;"><span class="ent-cell" data-tesel='${JSON.stringify({m:met, b:i, g:TE.desgPor, gv:g})}' style="cursor:pointer; background:${TE_BCOL[i]}${p >= 40 ? '55' : '2e'};">${p}% <small>(${n})</small></span></td>` : '<td style="text-align:center; color:var(--text-faint);">—</td>';
+      }).join('') + `<td style="text-align:center;">${teF1(teProm(us.map(dias)))} dh</td></tr>`;
+    });
+    $('teDesg').innerHTML = dh + '</tbody>';
+
+    // ---- Por área ----
+    let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th><th>En rango</th><th>Fuera de rango</th><th>Responsabilidad propia</th><th>Por área previa</th></tr></thead><tbody>`;
+    TE_ETAPAS.forEach(([k, lbl, ic]) => {
+      const us = base.filter(u => u.te && u.te[k]);
+      if (!us.length) return;
+      const ds = us.map(u => u.te[k].d);
+      const corr = us[0].te[k].corridos;
+      const objs = [...new Set(us.map(u => u.te[k].obj))].filter(x => x !== null && x !== undefined);
+      const fuera = us.filter(u => u.te[k].fuera), propia = fuera.filter(u => u.te[k].resp === 'propia'), previa = fuera.filter(u => u.te[k].resp === 'previa');
+      const porPrev = {}; previa.forEach(u => { const a = u.te[k].prev; porPrev[a] = (porPrev[a] || 0) + 1; });
+      const prevTxt = Object.entries(porPrev).sort((a,b) => b[1] - a[1]).map(([a, n]) => `<span data-tesel='${JSON.stringify({m:'area', k, resp:'previa', prev:a})}' style="cursor:pointer; white-space:nowrap;">${ENT_AREAS[a] ? ENT_AREAS[a].icon + ' ' + escapeHtml(ENT_AREAS[a].label) : escapeHtml(a)}: <b>${n}</b></span>`).join('<br>');
+      const objTxt = objs.length ? (objs.length === 1 ? objs[0] : Math.min(...objs) + '–' + Math.max(...objs)) + (corr ? ' días' : ' dh') : '—';
+      ah += `<tr><td style="white-space:nowrap;"><b>${ic} ${lbl}</b></td><td style="text-align:center; white-space:nowrap;">${objTxt}</td><td style="text-align:center;">${teN(us.length)}</td>` +
+        TE_BUCKETS.map((b, i) => {
+          const n = ds.filter(d => teBucket(d) === i).length, p = tePct(n, us.length);
+          return n ? `<td style="text-align:center;"><span class="ent-cell" data-tesel='${JSON.stringify({m:'area', k, b:i})}' style="cursor:pointer; background:${TE_BCOL[i]}${p >= 40 ? '55' : '2e'};">${p}% <small>(${n})</small></span></td>` : '<td style="text-align:center; color:var(--text-faint);">—</td>';
+        }).join('') +
+        `<td style="text-align:center;">${teF1(teProm(ds))}${corr ? ' d' : ' dh'}</td>
+         <td style="text-align:center; color:var(--green);"><b>${tePct(us.length - fuera.length, us.length)}%</b></td>
+         <td style="text-align:center;">${fuera.length ? `<span data-tesel='${JSON.stringify({m:'area', k, fuera:1})}' style="cursor:pointer;"><b style="color:var(--red);">${tePct(fuera.length, us.length)}%</b> <small>(${fuera.length})</small></span>` : '—'}</td>
+         <td style="text-align:center;">${propia.length ? `<span data-tesel='${JSON.stringify({m:'area', k, resp:'propia'})}' style="cursor:pointer;"><b>${teN(propia.length)}</b> <small>(${tePct(propia.length, fuera.length)}%)</small></span>` : '—'}</td>
+         <td style="font-size:12px;">${previa.length ? `<div><b>${teN(previa.length)}</b> <small>(${tePct(previa.length, fuera.length)}%)</small></div>${prevTxt}` : '—'}</td></tr>`;
+    });
+    $('teAreas').innerHTML = base.length ? ah + '</tbody>' : '<tbody><tr><td class="hint">Sin datos</td></tr></tbody>';
+    if (TE.sel) teRenderDet();
+  }
+
+  function teRenderDet(){
+    const s = TE.sel, base = TE.base || [];
+    if (!s){ $('teDetPanel').style.display = 'none'; return; }
+    let us = [], tit = '';
+    const brandLabel = b => (typeof PATENTADOS_BRAND_LABELS !== 'undefined' && PATENTADOS_BRAND_LABELS[b]) || b;
+    if (s.m === 'fac' || s.m === 'pat'){
+      const dias = u => s.m === 'fac' ? u.dFac : u.dPatE;
+      us = base.filter(u => dias(u) !== null && teBucket(dias(u)) === s.b);
+      if (s.g) us = us.filter(u => (s.g === 'marca' ? u.marca : (s.g === 'canal' ? u.canalTE : u.invTE)) === s.gv);
+      tit = `${s.m === 'fac' ? '🧾 Desde facturación' : '🪪 Desde patentamiento'} · ${TE_BUCKETS[s.b].l}` + (s.g ? ` · ${s.g === 'marca' ? brandLabel(s.gv) : (s.g === 'inv' ? (s.gv === 'si' ? 'con invitado' : 'sin invitado') : s.gv)}` : '');
+    } else {
+      const et = TE_ETAPAS.find(e => e[0] === s.k);
+      us = base.filter(u => u.te && u.te[s.k]);
+      if (s.b !== undefined) us = us.filter(u => teBucket(u.te[s.k].d) === s.b);
+      if (s.fuera) us = us.filter(u => u.te[s.k].fuera);
+      if (s.resp) us = us.filter(u => u.te[s.k].resp === s.resp && (!s.prev || u.te[s.k].prev === s.prev));
+      tit = `${et[2]} ${et[1]}` + (s.b !== undefined ? ` · ${TE_BUCKETS[s.b].l}` : '') + (s.fuera ? ' · fuera de rango' : '') +
+        (s.resp === 'propia' ? ' · responsabilidad propia' : '') + (s.resp === 'previa' ? ` · por área previa${s.prev && ENT_AREAS[s.prev] ? ': ' + ENT_AREAS[s.prev].label : ''}` : '');
+    }
+    const area = s.m === 'area' ? s.k : null;
+    us = [...us].sort((a, b) => (area ? b.te[area].d - a.te[area].d : b.dFac - a.dFac));
+    $('teDetTit').textContent = `${tit} — ${us.length} autos`;
+    let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Facturación</th><th>Patentamiento</th><th>Entrega</th><th>Fact.→entrega</th><th>Patent.→entrega</th>${area ? '<th>Inicio área</th><th>Fin área</th><th>Días área</th><th>Responsable</th>' : '<th>Plazo</th>'}</tr></thead><tbody>`;
+    us.slice(0, 500).forEach(u => {
+      const t = area ? u.te[area] : null;
+      const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Propia</b>' : (t.resp === 'previa' ? (ENT_AREAS[t.prev] ? ENT_AREAS[t.prev].icon + ' ' + escapeHtml(ENT_AREAS[t.prev].label) : 'Área previa') : '<span style="color:var(--green);">En rango</span>')) : '';
+      h += `<tr data-i="${escapeHtml(u.interno)}" style="cursor:pointer;" title="Ver la ficha"><td><b>${escapeHtml(u.interno)}</b></td><td>${escapeHtml(brandLabel(u.marca))}</td><td>${escapeHtml((u.r['Modelo'] || '').toString())}</td><td>${escapeHtml((u.r['Cliente'] || '').toString())}</td><td>${escapeHtml(u.canalTE)}</td>
+        <td>${entFmt(u.fv)}</td><td>${entFmt(u.P)}</td><td>${entFmt(u.E)}</td><td style="text-align:center;">${u.dFac} dh</td><td style="text-align:center;">${u.dPatE === null ? '—' : u.dPatE + ' dh'}</td>` +
+        (area ? `<td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'}</td><td>${resp}</td>` : `<td>${u.tarde ? `<b style="color:var(--red);">+${u.atraso} dh</b>` : '<span style="color:var(--green);">en plazo</span>'}</td>`) + '</tr>';
+    });
+    if (us.length > 500) h += `<tr><td colspan="14" class="hint">Se muestran los primeros 500</td></tr>`;
+    $('teDet').innerHTML = h + '</tbody>';
+    $('teDetPanel').style.display = '';
+  }
+
   // ---------- Sub-pestañas de Aceleración ----------
-  const ACEL_SUBTAB_TARGETS = {resumen:'tabResumen', alistaje:'subAlistaje', averias:'subAverias', accesorios:'subAccesorios', pagofabrica:'subPagofabrica', geac:'subGeac', credito:'subCredito', entregasacel:'subEntregasAcel', informegerman:'subInformeGerman'};
+  const ACEL_SUBTAB_TARGETS = {resumen:'tabResumen', alistaje:'subAlistaje', averias:'subAverias', accesorios:'subAccesorios', pagofabrica:'subPagofabrica', geac:'subGeac', credito:'subCredito', entregasacel:'subEntregasAcel', tiemposent:'subTiemposEnt', informegerman:'subInformeGerman'};
   document.querySelectorAll('#aceleracionSubNav .subtab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       if (typeof rolVista === 'function' && rolVista() && !rolVista().acel.includes(btn.dataset.subtab)) return;
@@ -10890,6 +11197,7 @@
       document.querySelectorAll('#tabAceleracion .subtab-content').forEach(c => c.classList.toggle('active', c.id === target));
       
       // Trigger render cuando se abre una pestaña
+      if (btn.dataset.subtab === 'tiemposent'){ try { renderTiemposEnt(); } catch(e){ console.error('renderTiemposEnt', e); } }
       if (btn.dataset.subtab === 'entregasacel'){
         try { renderEntregasAcelSection(); } catch (err) { console.error('❌ Error al renderizar Entregas (Aceleración):', err); }
       }
@@ -12797,6 +13105,7 @@
             safeStep(() => renderGestoriaSection(), 'renderGestoriaSection (post-extra)');
             safeStep(() => renderInformeGermanSection(), 'renderInformeGermanSection (post-extra)');
             safeStep(() => { const el = document.getElementById('subEntregasAcel'); if (el && el.classList.contains('active')) renderEntregasAcelSection(); }, 'renderEntregasAcelSection (post-extra)');
+            safeStep(() => { const el = document.getElementById('subTiemposEnt'); if (el && el.classList.contains('active')) renderTiemposEnt(); }, 'renderTiemposEnt (post-extra)');
             setBaseSyncStatus('Base compartida sincronizada ✓', 'var(--green)');
           } else {
             setBaseSyncStatus('Base compartida sincronizada ✓ (faltó completar Localidad/Provincia — probá "Actualizar" de nuevo)', 'var(--amber)');
