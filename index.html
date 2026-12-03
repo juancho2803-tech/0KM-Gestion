@@ -2824,11 +2824,9 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🚚 Tiempos de entrega por rango de días</h3>
-            <div class="hint">Días hábiles (sin sábados, domingos ni feriados) hasta la entrega = fecha del turno (Audi: Fecha Entrega Unidad). Dos metodologías: desde la <b>facturación</b> y desde el <b>patentamiento</b>. Solo autos con chasis válido y turno ya cumplido · "1 a 2" incluye la entrega en el mismo día.</div>
+            <div class="hint">Días hábiles (sin sábados, domingos ni feriados) hasta la entrega = fecha del turno (Audi: Fecha Entrega Unidad). Dos metodologías: <b>facturados</b> en el rango de fechas (días desde la facturación) y <b>patentados</b> en el rango (días desde el patentamiento). Solo autos con chasis válido y turno ya cumplido · "1 a 2" incluye la entrega en el mismo día.</div>
           </div>
           <div class="filter-row" style="gap:10px; flex-wrap:wrap; align-items:center;">
-            <div class="pill-group"><span class="pill-group-label">Rango por</span>
-              <select id="teRangoPor" class="month-select"><option value="E">Fecha de entrega</option><option value="fv">Fecha de facturación</option><option value="P">Fecha de patentamiento</option></select></div>
             <div class="pill-group"><span class="pill-group-label">Desde</span><input type="date" id="teDesde" class="month-select" style="padding:5px 8px;"></div>
             <div class="pill-group"><span class="pill-group-label">Hasta</span><input type="date" id="teHasta" class="month-select" style="padding:5px 8px;"></div>
             <div class="segmented" id="tePreset">
@@ -2848,7 +2846,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>📊 Distribución de las entregas</h3>
-            <div class="hint">Cuántos autos y qué % se entregaron en cada rango · clic en un número para ver los autos</div>
+            <div class="hint">Cuántos autos y qué % se entregaron en cada rango · facturación: autos facturados entre las fechas elegidas · patentamiento: autos patentados entre esas fechas · clic en un número para ver los autos</div>
           </div>
           <div class="table-scroll"><table class="data-table" id="teDist"></table></div>
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:14px 0 6px;">
@@ -2861,7 +2859,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🧩 Tiempos por área y responsabilidad</h3>
-            <div class="hint">Mismas reglas que Tiempos Áreas: cada área se mide <b>desde que pudo empezar</b> (ej.: accesorios desde la venta, el arribo o el alistaje, lo último) hasta que terminó. <b>Fuera de rango</b> = terminó después de lo esperado si toda la cadena hubiera cumplido. Si el área cumplió su propio objetivo pero igual cayó fuera de rango, la responsabilidad es del <b>área previa</b> que la hizo arrancar tarde (ej.: accesorios fuera de rango por un alistaje tardío).</div>
+            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Cada área se mide desde la venta (las que dependen de otra, desde que esa debía terminar: certificado desde el pago a fábrica, GEAC desde el patentamiento) hasta que terminó. <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar; <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
           </div>
           <div class="table-scroll"><table class="data-table" id="teAreas"></table></div>
         </div>
@@ -10947,7 +10945,7 @@
     ['arribo', 'Arribo de la unidad', '🚛'], ['alistaje', 'Alistaje', '🧹'], ['averia', 'Resolución de avería', '⚠️'], ['accesorios', 'Accesorios', '🎒'],
     ['pagofab', 'Pago a fábrica', '🏭'], ['certificado', 'Certificado de fábrica', '📄'], ['credito', 'Liquidación del crédito', '💳'],
     ['gi', 'Gestoría interna', '🏢'], ['patente', 'Gestoría externa / patentamiento', '🏛️'], ['geac', 'Carpeta GEAC', '📋'],
-    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (auto listo → turno)', '📅']
+    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (desde que debía estar listo → turno)', '📅']
   ];
   const teISO = d => d ? d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') : '';
   const teParseISO = v => { if (!v) return null; const [y,m,d] = v.split('-').map(Number); return new Date(y, m-1, d); };
@@ -10972,40 +10970,51 @@
     const OBJ = entObjetivos();
     const S = {}; u.etapas.forEach(e => { S[e.key] = e; });
     const add = (d, n, corr) => corr ? addDays(d, n) : addBusinessDaysSLA(d, n);
-    const exp = {};   // fin esperado si toda la cadena cumplía
-    const expEnd = k => {
-      if (k in exp) return exp[k];
-      const e = S[k]; if (!e || e.obj === null || e.obj === undefined) return (exp[k] = null);
-      let ini = u.fv;
+    // Cada área se mide desde que DEBÍA empezar si la cadena cumplía (la venta, o el fin
+    // esperado del área de la que depende) → "superó el objetivo" no depende de quién tuvo la culpa.
+    const exp = {}, expIni = {};
+    const expStart = k => {
+      if (k in expIni) return expIni[k];
+      const e = S[k]; let ini = u.fv;
       if (k === 'certificado') ini = expEnd('pagofab') || u.fv;
       else if (k === 'geac') ini = expEnd('patente') || u.fv;
       else if (k === 'patente' && S.gi) ini = expEnd('gi') || u.fv;
-      else if (k === 'bloqueo') ini = e.start || u.fv;
-      return (exp[k] = add(ini, e.obj, e.corridos));
+      else if (k === 'bloqueo') ini = (e && e.start) || u.fv;
+      return (expIni[k] = ini);
     };
+    const expEnd = k => {
+      if (k in exp) return exp[k];
+      const e = S[k]; if (!e || e.obj === null || e.obj === undefined) return (exp[k] = null);
+      return (exp[k] = add(expStart(k), e.obj, e.corridos));
+    };
+    const dias = (a, b, corr) => (!a || !b || b <= a) ? 0 : (corr ? Math.round((b - a) / 864e5) : (diasHabilesSLA(a, b) || 0));
     u.te = {};
     u.etapas.forEach(e => {
-      if (!e.end || !e.start) return;
-      const propios = e.corridos ? Math.max(0, Math.round((e.end - e.start) / 864e5)) : (diasHabilesSLA(e.start, e.end) || 0);
-      const lim = expEnd(e.key);
-      const fuera = !!(lim && e.end > lim && (diasHabilesSLA(lim, e.end) || 0) >= 1);
+      if (!e.end || e.obj === null || e.obj === undefined) return;
+      const ini = expStart(e.key);
+      const d = dias(ini, e.end, e.corridos);
+      const fuera = d > e.obj;
       let resp = null, prev = null;
       if (fuera){
         if (e.exceso > 0) resp = 'propia';
         else { resp = 'previa'; prev = e.pred && S[e.pred] ? S[e.pred].area : 'otra'; }
       }
-      u.te[e.key] = {d: propios, fuera, resp, prev, obj: e.obj, corridos: e.corridos, start: e.start, end: e.end};
+      u.te[e.key] = {d, fuera, resp, prev, obj: e.obj, corridos: e.corridos, exp: ini, start: e.start, end: e.end};
     });
-    // Entrega: desde que el auto quedó listo hasta el turno; fuera de rango = entregado fuera de plazo
+    // Entrega: desde que el auto debía estar listo (plazo de patentamiento o alistaje esperado,
+    // lo último) hasta el turno; objetivo = plazo de entrega → superarlo = entregado fuera de plazo.
     if (u.OKd){
-      const d = u.E > u.OKd ? (diasHabilesSLA(u.OKd, u.E) || 0) : 0;
-      const propia = d > (OBJ.turno || 0);
+      const fArr = entMid(parseDateFlexible(u.r['Fecha Arribo Unidad']));
+      const fL = (fArr && fArr <= u.E) ? addBusinessDaysSLA(fArr > u.fv ? fArr : u.fv, OBJ.alistaje) : null;
+      const ini = fL && fL > u.dPat ? fL : u.dPat;
+      const d = dias(ini, u.E, false);
+      const propia = (u.E > u.OKd ? (diasHabilesSLA(u.OKd, u.E) || 0) : 0) > (OBJ.turno || 0);
       let resp = null, prev = null;
       if (u.tarde){
         if (propia) resp = 'propia';
         else { resp = 'previa'; const o = Object.entries(u.aporte || {}).filter(([k]) => !ENT_AREAS[k] || ENT_AREAS[k].track !== 'turno').sort((a,b) => b[1] - a[1])[0]; prev = o ? o[0] : (u.causa || 'otra'); }
       }
-      u.te.entrega = {d, fuera: u.tarde, resp, prev, obj: OBJ.turno || 0, corridos:false, start:u.OKd, end:u.E};
+      u.te.entrega = {d, fuera: u.tarde, resp, prev, obj: OBJ.plazoEntrega, corridos:false, exp: ini, start:u.OKd, end:u.E};
     }
     return u;
   }
@@ -11015,7 +11024,7 @@
     const hoy = new Date();
     $('teDesde').value = teISO(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
     $('teHasta').value = teISO(hoy);
-    ['teDesde','teHasta','teRangoPor'].forEach(id => $(id).addEventListener('change', () => { $('tePreset').querySelectorAll('button').forEach(b => b.classList.remove('active')); renderTiemposEnt(); }));
+    ['teDesde','teHasta'].forEach(id => $(id).addEventListener('change', () => { $('tePreset').querySelectorAll('button').forEach(b => b.classList.remove('active')); renderTiemposEnt(); }));
     $('tePreset').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       const h = new Date(); let d0, d1 = h;
       if (b.dataset.v === 'mes') d0 = new Date(h.getFullYear(), h.getMonth(), 1);
@@ -11058,15 +11067,17 @@
     tePills('teBrandList', CAR_BRANDS.filter(b => all.some(u => u.marca === b)), TE.exBrand, brandLabel);
     tePills('teCanalList', [...new Set(all.map(u => u.canalTE))].sort(), TE.exCanal, v => v);
     const d0 = teParseISO($('teDesde').value), d1 = teParseISO($('teHasta').value);
-    const por = $('teRangoPor').value;
-    return all.filter(u => {
-      if (TE.exBrand.has(u.marca) || TE.exCanal.has(u.canalTE) || !TE.inv.has(u.invTE)) return false;
-      const f = por === 'fv' ? u.fv : (por === 'P' ? u.P : u.E);
-      if (!f) return false;
-      if (d0 && f < d0) return false;
-      if (d1 && f > d1) return false;
-      return true;
-    });
+    const enR = f => !!f && !(d0 && f < d0) && !(d1 && f > d1);
+    const us = all.filter(u => !(TE.exBrand.has(u.marca) || TE.exCanal.has(u.canalTE) || !TE.inv.has(u.invTE)));
+    us.forEach(u => { u.inFac = enR(u.fv); u.inPat = enR(u.P); });
+    // Facturados en el rango que todavía no tienen entrega (no entran al análisis)
+    TE.pendFac = ALL_ROWS.filter(r => {
+      if (!esAutoValidoSLA(r) || entAnalizar(r)) return false;
+      const m = (r['Marca'] || '').toString().trim().toUpperCase(), c = (r['Canal'] || '').toString().trim() || '(sin canal)';
+      if (TE.exBrand.has(m) || TE.exCanal.has(c) || !TE.inv.has(isInvitado(r) ? 'si' : 'no')) return false;
+      return enR(entMid(parseDateFlexible(r['Fecha Venta'])));
+    }).length;
+    return us.filter(u => u.inFac || u.inPat);
   }
 
   function teDistCell(n, tot, sel, color){
@@ -11085,19 +11096,21 @@
     teInitUI();
     const base = teFiltrados();
     TE.base = base;
-    const fac = base.map(u => u.dFac), pat = base.filter(u => u.dPatE !== null).map(u => u.dPatE);
+    const bFac = base.filter(u => u.inFac), bPat = base.filter(u => u.inPat && u.dPatE !== null);
+    const fac = bFac.map(u => u.dFac), pat = bPat.map(u => u.dPatE);
     const kpi = (l, v, s, c) => `<div class="ent-kpi" style="--kc:${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
     const en2 = arr => tePct(arr.filter(x => x <= 2).length, arr.length);
     $('teKpis').innerHTML =
-      kpi('🚚 Entregas analizadas', teN(base.length), `${teN(pat.length)} con patentamiento antes de la entrega`, 'var(--blue)') +
+      kpi('🧾 Facturados entregados', teN(bFac.length), `facturados en el rango y ya entregados · ${teN(TE.pendFac || 0)} facturados en el rango todavía sin entregar (no se cuentan)`, 'var(--blue)') +
+      kpi('🪪 Patentados entregados', teN(bPat.length), 'patentados en el rango y ya entregados', 'var(--blue)') +
       kpi('🧾 Facturación → entrega', teF1(teProm(fac)) + ' dh', `promedio · mediana ${teF1(teMed(fac))} dh · ${en2(fac)}% en 1 a 2 días`, 'var(--amber)') +
       kpi('🪪 Patentamiento → entrega', teF1(teProm(pat)) + ' dh', `promedio · mediana ${teF1(teMed(pat))} dh · ${en2(pat)}% en 1 a 2 días`, 'var(--green)') +
-      kpi('⏰ Fuera de plazo', `${tePct(base.filter(u => u.tarde).length, base.length)}%`, `${teN(base.filter(u => u.tarde).length)} autos · mismo plazo que Tiempos Áreas`, 'var(--red)');
+      kpi('⏰ Fuera de plazo', `${tePct(bFac.filter(u => u.tarde).length, bFac.length)}%`, `${teN(bFac.filter(u => u.tarde).length)} de los facturados · mismo plazo que Tiempos Áreas`, 'var(--red)');
 
     // ---- Distribución ----
-    const nFac = TE_BUCKETS.map((b, i) => base.filter(u => teBucket(u.dFac) === i).length);
-    const nPat = TE_BUCKETS.map((b, i) => base.filter(u => u.dPatE !== null && teBucket(u.dPatE) === i).length);
-    let h = `<thead><tr><th>Rango (días hábiles)</th><th>🧾 Desde facturación</th><th>Acumulado</th><th>🪪 Desde patentamiento</th><th>Acumulado</th></tr></thead><tbody>`;
+    const nFac = TE_BUCKETS.map((b, i) => bFac.filter(u => teBucket(u.dFac) === i).length);
+    const nPat = TE_BUCKETS.map((b, i) => bPat.filter(u => teBucket(u.dPatE) === i).length);
+    let h = `<thead><tr><th>Rango (días hábiles)</th><th>🧾 Facturación → entrega</th><th>Acumulado</th><th>🪪 Patentamiento → entrega</th><th>Acumulado</th></tr></thead><tbody>`;
     let acF = 0, acP = 0;
     TE_BUCKETS.forEach((b, i) => {
       acF += nFac[i]; acP += nPat[i];
@@ -11112,7 +11125,7 @@
     const brandLabel = b => (typeof PATENTADOS_BRAND_LABELS !== 'undefined' && PATENTADOS_BRAND_LABELS[b]) || b;
     const grpKey = u => TE.desgPor === 'marca' ? u.marca : (TE.desgPor === 'canal' ? u.canalTE : u.invTE);
     const grpLbl = k => TE.desgPor === 'marca' ? brandLabel(k) : (TE.desgPor === 'inv' ? (k === 'si' ? 'Con invitado' : 'Sin invitado') : k);
-    const met = TE.desgMet, dias = u => met === 'fac' ? u.dFac : u.dPatE;
+    const met = TE.desgMet, dias = u => met === 'fac' ? (u.inFac ? u.dFac : null) : (u.inPat ? u.dPatE : null);
     const grupos = [...new Set(base.map(grpKey))].sort((a, b) => base.filter(u => grpKey(u) === b).length - base.filter(u => grpKey(u) === a).length);
     let dh = `<thead><tr><th>${TE.desgPor === 'marca' ? 'Marca' : (TE.desgPor === 'canal' ? 'Unidad de negocio' : 'Invitado')}</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th></tr></thead><tbody>`;
     grupos.forEach(g => {
@@ -11126,16 +11139,16 @@
     $('teDesg').innerHTML = dh + '</tbody>';
 
     // ---- Por área ----
-    let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th><th>En rango</th><th>Fuera de rango</th><th>Responsabilidad propia</th><th>Por área previa</th></tr></thead><tbody>`;
+    let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th>${TE_BUCKETS.map(b => `<th>${b.l}</th>`).join('')}<th>Promedio</th><th>En objetivo</th><th>Superó el objetivo</th><th>Culpa propia</th><th>Por área previa</th></tr></thead><tbody>`;
     TE_ETAPAS.forEach(([k, lbl, ic]) => {
-      const us = base.filter(u => u.te && u.te[k]);
+      const us = bFac.filter(u => u.te && u.te[k]);
       if (!us.length) return;
       const ds = us.map(u => u.te[k].d);
       const corr = us[0].te[k].corridos;
       const objs = [...new Set(us.map(u => u.te[k].obj))].filter(x => x !== null && x !== undefined);
       const fuera = us.filter(u => u.te[k].fuera), propia = fuera.filter(u => u.te[k].resp === 'propia'), previa = fuera.filter(u => u.te[k].resp === 'previa');
       const porPrev = {}; previa.forEach(u => { const a = u.te[k].prev; porPrev[a] = (porPrev[a] || 0) + 1; });
-      const prevTxt = Object.entries(porPrev).sort((a,b) => b[1] - a[1]).map(([a, n]) => `<span data-tesel='${JSON.stringify({m:'area', k, resp:'previa', prev:a})}' style="cursor:pointer; white-space:nowrap;">${ENT_AREAS[a] ? ENT_AREAS[a].icon + ' ' + escapeHtml(ENT_AREAS[a].label) : escapeHtml(a)}: <b>${n}</b></span>`).join('<br>');
+      const prevTxt = Object.entries(porPrev).sort((a,b) => b[1] - a[1]).map(([a, n]) => `<span data-tesel='${JSON.stringify({m:'area', k, resp:'previa', prev:a})}' style="cursor:pointer; white-space:nowrap;">${ENT_AREAS[a] ? ENT_AREAS[a].icon + ' ' + escapeHtml(ENT_AREAS[a].label) : '❔ Sin fecha del área previa'}: <b>${n}</b></span>`).join('<br>');
       const objTxt = objs.length ? (objs.length === 1 ? objs[0] : Math.min(...objs) + '–' + Math.max(...objs)) + (corr ? ' días' : ' dh') : '—';
       ah += `<tr><td style="white-space:nowrap;"><b>${ic} ${lbl}</b></td><td style="text-align:center; white-space:nowrap;">${objTxt}</td><td style="text-align:center;">${teN(us.length)}</td>` +
         TE_BUCKETS.map((b, i) => {
@@ -11148,7 +11161,7 @@
          <td style="text-align:center;">${propia.length ? `<span data-tesel='${JSON.stringify({m:'area', k, resp:'propia'})}' style="cursor:pointer;"><b>${teN(propia.length)}</b> <small>(${tePct(propia.length, fuera.length)}%)</small></span>` : '—'}</td>
          <td style="font-size:12px;">${previa.length ? `<div><b>${teN(previa.length)}</b> <small>(${tePct(previa.length, fuera.length)}%)</small></div>${prevTxt}` : '—'}</td></tr>`;
     });
-    $('teAreas').innerHTML = base.length ? ah + '</tbody>' : '<tbody><tr><td class="hint">Sin datos</td></tr></tbody>';
+    $('teAreas').innerHTML = bFac.length ? ah + '</tbody>' : '<tbody><tr><td class="hint">Sin datos</td></tr></tbody>';
     if (TE.sel) teRenderDet();
   }
 
@@ -11158,29 +11171,29 @@
     let us = [], tit = '';
     const brandLabel = b => (typeof PATENTADOS_BRAND_LABELS !== 'undefined' && PATENTADOS_BRAND_LABELS[b]) || b;
     if (s.m === 'fac' || s.m === 'pat'){
-      const dias = u => s.m === 'fac' ? u.dFac : u.dPatE;
+      const dias = u => s.m === 'fac' ? (u.inFac ? u.dFac : null) : (u.inPat ? u.dPatE : null);
       us = base.filter(u => dias(u) !== null && teBucket(dias(u)) === s.b);
       if (s.g) us = us.filter(u => (s.g === 'marca' ? u.marca : (s.g === 'canal' ? u.canalTE : u.invTE)) === s.gv);
       tit = `${s.m === 'fac' ? '🧾 Desde facturación' : '🪪 Desde patentamiento'} · ${TE_BUCKETS[s.b].l}` + (s.g ? ` · ${s.g === 'marca' ? brandLabel(s.gv) : (s.g === 'inv' ? (s.gv === 'si' ? 'con invitado' : 'sin invitado') : s.gv)}` : '');
     } else {
       const et = TE_ETAPAS.find(e => e[0] === s.k);
-      us = base.filter(u => u.te && u.te[s.k]);
+      us = base.filter(u => u.inFac && u.te && u.te[s.k]);
       if (s.b !== undefined) us = us.filter(u => teBucket(u.te[s.k].d) === s.b);
       if (s.fuera) us = us.filter(u => u.te[s.k].fuera);
       if (s.resp) us = us.filter(u => u.te[s.k].resp === s.resp && (!s.prev || u.te[s.k].prev === s.prev));
-      tit = `${et[2]} ${et[1]}` + (s.b !== undefined ? ` · ${TE_BUCKETS[s.b].l}` : '') + (s.fuera ? ' · fuera de rango' : '') +
+      tit = `${et[2]} ${et[1]}` + (s.b !== undefined ? ` · ${TE_BUCKETS[s.b].l}` : '') + (s.fuera ? ' · superó el objetivo' : '') +
         (s.resp === 'propia' ? ' · responsabilidad propia' : '') + (s.resp === 'previa' ? ` · por área previa${s.prev && ENT_AREAS[s.prev] ? ': ' + ENT_AREAS[s.prev].label : ''}` : '');
     }
     const area = s.m === 'area' ? s.k : null;
     us = [...us].sort((a, b) => (area ? b.te[area].d - a.te[area].d : b.dFac - a.dFac));
     $('teDetTit').textContent = `${tit} — ${us.length} autos`;
-    let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Facturación</th><th>Patentamiento</th><th>Entrega</th><th>Fact.→entrega</th><th>Patent.→entrega</th>${area ? '<th>Inicio área</th><th>Fin área</th><th>Días área</th><th>Responsable</th>' : '<th>Plazo</th>'}</tr></thead><tbody>`;
+    let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Facturación</th><th>Patentamiento</th><th>Entrega</th><th>Fact.→entrega</th><th>Patent.→entrega</th>${area ? '<th>Debía empezar</th><th>Pudo empezar</th><th>Terminó</th><th>Días</th><th>Responsable</th>' : '<th>Plazo</th>'}</tr></thead><tbody>`;
     us.slice(0, 500).forEach(u => {
       const t = area ? u.te[area] : null;
-      const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Propia</b>' : (t.resp === 'previa' ? (ENT_AREAS[t.prev] ? ENT_AREAS[t.prev].icon + ' ' + escapeHtml(ENT_AREAS[t.prev].label) : 'Área previa') : '<span style="color:var(--green);">En rango</span>')) : '';
+      const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Propia</b>' : (t.resp === 'previa' ? (ENT_AREAS[t.prev] ? ENT_AREAS[t.prev].icon + ' ' + escapeHtml(ENT_AREAS[t.prev].label) : '❔ Sin fecha del área previa') : '<span style="color:var(--green);">En objetivo</span>')) : '';
       h += `<tr data-i="${escapeHtml(u.interno)}" style="cursor:pointer;" title="Ver la ficha"><td><b>${escapeHtml(u.interno)}</b></td><td>${escapeHtml(brandLabel(u.marca))}</td><td>${escapeHtml((u.r['Modelo'] || '').toString())}</td><td>${escapeHtml((u.r['Cliente'] || '').toString())}</td><td>${escapeHtml(u.canalTE)}</td>
         <td>${entFmt(u.fv)}</td><td>${entFmt(u.P)}</td><td>${entFmt(u.E)}</td><td style="text-align:center;">${u.dFac} dh</td><td style="text-align:center;">${u.dPatE === null ? '—' : u.dPatE + ' dh'}</td>` +
-        (area ? `<td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'}</td><td>${resp}</td>` : `<td>${u.tarde ? `<b style="color:var(--red);">+${u.atraso} dh</b>` : '<span style="color:var(--green);">en plazo</span>'}</td>`) + '</tr>';
+        (area ? `<td>${entFmt(t.exp)}</td><td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'} <small class="hint">(obj. ${t.obj})</small></td><td>${resp}</td>` : `<td>${u.tarde ? `<b style="color:var(--red);">+${u.atraso} dh</b>` : '<span style="color:var(--green);">en plazo</span>'}</td>`) + '</tr>';
     });
     if (us.length > 500) h += `<tr><td colspan="14" class="hint">Se muestran los primeros 500</td></tr>`;
     $('teDet').innerHTML = h + '</tbody>';
