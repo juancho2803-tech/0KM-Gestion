@@ -1333,12 +1333,17 @@
             <option value="todos">Arribo: todos</option>
             <option value="sinArribar">Sin arribar (sin ubicación)</option>
           </select>
+          <select class="month-select" id="patAccSelect">
+            <option value="todos">Accesorios: todos</option>
+            <option value="si">Con accesorios</option>
+            <option value="no">Sin accesorios</option>
+          </select>
           <button class="page-btn" id="clearPatentadosFiltersBtn" type="button">🧹 Limpiar filtros</button>
         </div>
 
         <div class="patentados-kpis" id="patentadosKpis"></div>
         <div class="table-search" style="margin-top:16px;">
-          <input type="text" id="patSearchInput" placeholder="Buscar por interno o cliente…" autocomplete="off">
+          <input type="text" id="patSearchInput" placeholder="Buscar por interno, cliente, modelo o catálogo…" autocomplete="off">
         </div>
         <div class="table-scroll">
           <table class="data-table">
@@ -1773,7 +1778,7 @@
             <button type="button" data-v="sin">Sin accesorios</button>
             <button type="button" data-v="con">Con accesorios</button>
           </div>
-          <input type="search" id="resBuscar" class="month-select" placeholder="Buscar interno, cliente, modelo, vendedor…" style="min-width:240px;">
+          <input type="search" id="resBuscar" class="month-select" placeholder="Buscar interno, cliente, modelo, catálogo, vendedor…" style="min-width:280px;">
           <button type="button" class="page-btn" id="resXlsx">⬇️ Excel</button>
         </div>
         <div class="table-scroll" style="margin-top:12px;">
@@ -8850,6 +8855,13 @@
   let patTurnoEntregaFilter = 'todos';
   let patAlistadoFilter = 'todos';
   let patArriboFilter = 'todos';
+  let patAccFilter = 'todos';
+  // Buscador de Facturados / Patentados: interno, cliente, modelo o catálogo (todas las palabras)
+  function patMatches(row, term){
+    if (!term) return true;
+    const txt = ['Interno','Cliente','Modelo','Catalogo'].map(c => (row[c] || '').toString().toLowerCase()).join(' ');
+    return term.toLowerCase().split(/\s+/).filter(Boolean).every(w => txt.includes(w));
+  }
   let patEstadoEntregaFilter = new Set(['okDentro','okFuera','noOk']);
   let patLocalidadFilter = new Set(['cordoba','otras']); // Córdoba (Capital) / Otras provincias
   let patMesPatFilter = null;
@@ -12125,6 +12137,8 @@
       if (patAlistadoFilter === 'si' && !isAlistado(r)) return false;
       if (patAlistadoFilter === 'no' && isAlistado(r)) return false;
       if (patArriboFilter === 'sinArribar' && !isSinArribar(r)) return false;
+      if (patAccFilter === 'si' && !tieneAccesorios(r)) return false;
+      if (patAccFilter === 'no' && tieneAccesorios(r)) return false;
       return true;
     }
 
@@ -12292,7 +12306,7 @@
 
     const sortGetters = patSortColDefs();
     const getter = sortGetters[patSortCol] || sortGetters.fechaPat;
-    PAT_SORTED_ROWS = (patSearchTerm ? rows.filter(r => matchesInterno(r, patSearchTerm)) : rows).slice().sort((a,b) => {
+    PAT_SORTED_ROWS = (patSearchTerm ? rows.filter(r => patMatches(r, patSearchTerm)) : rows).slice().sort((a,b) => {
       const va = getter(a);
       const vb = getter(b);
       let cmp;
@@ -12585,6 +12599,11 @@
 
   $('patArriboSelect').addEventListener('change', e => {
     patArriboFilter = e.target.value;
+    patCurrentPage = 1;
+    renderPatentadosSection();
+  });
+  $('patAccSelect').addEventListener('change', e => {
+    patAccFilter = e.target.value;
     patCurrentPage = 1;
     renderPatentadosSection();
   });
@@ -13849,6 +13868,7 @@
     setSelectValue('patTurnoEntregaSelect', 'todos');
     setSelectValue('patAlistadoSelect', 'todos');
     setSelectValue('patArriboSelect', 'todos');
+    setSelectValue('patAccSelect', 'todos'); patAccFilter = 'todos';
     patEstadoEntregaFilter = new Set(['okDentro','okFuera','noOk']);
     patLocalidadFilter = new Set(['cordoba','otras']);
     patMesPatFilter = null;
@@ -15964,7 +15984,8 @@
       if (RES.exBrand.has(x.marca)) return false;
       if (RES.acc === 'sin' && x.acc) return false;
       if (RES.acc === 'con' && !x.acc) return false;
-      if (RES.q && ![x.interno, x.cliente, x.modelo, x.cat, x.vendedor, (x.r['Chasis'] || '').toString(), (x.r['Nro. Operacion'] || '').toString()].some(v => v.toUpperCase().includes(RES.q))) return false;
+      if (RES.q){ const txt = [x.interno, x.cliente, x.modelo, x.cat, x.vendedor, (x.r['Chasis'] || '').toString(), (x.r['Nro. Operacion'] || '').toString()].join(' ').toUpperCase();
+        if (!RES.q.split(/\s+/).filter(Boolean).every(w => txt.includes(w))) return false; }
       return true;
     });
   }
