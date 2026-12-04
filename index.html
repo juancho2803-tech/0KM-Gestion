@@ -1767,22 +1767,21 @@
     <div class="subtab-content" id="tabReservados">
       <div class="panel">
         <div class="panel-head">
-          <h3>📝 Reservados</h3>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;"><h3>📝 Reservados</h3><button type="button" class="page-btn" id="rsvXlsx">⬇️ Descargar Excel</button></div>
           <div class="hint">Autos con reserva (todavía sin facturar) · sirve para prospectar accesorios antes de la facturación · clic en el interno para ver la ficha</div>
         </div>
-        <div class="patentados-kpis" id="resKpis"></div>
+        <div class="patentados-kpis" id="rsvKpis"></div>
         <div class="filter-row" style="margin-top:12px; gap:10px; flex-wrap:wrap; align-items:center;">
-          <div class="pill-group"><span class="pill-group-label">Marca</span><div class="pill-list" id="resBrandList"></div></div>
-          <div class="segmented" id="resAccSeg">
+          <div class="pill-group"><span class="pill-group-label">Marca</span><div class="pill-list" id="rsvBrandList"></div></div>
+          <div class="segmented" id="rsvAccSeg">
             <button type="button" class="active" data-v="todos">Todos</button>
             <button type="button" data-v="sin">Sin accesorios</button>
             <button type="button" data-v="con">Con accesorios</button>
           </div>
-          <input type="search" id="resBuscar" class="month-select" placeholder="Buscar interno, cliente, modelo, catálogo, vendedor…" style="min-width:280px;">
-          <button type="button" class="page-btn" id="resXlsx">⬇️ Excel</button>
+          <input type="search" id="rsvBuscar" class="month-select" placeholder="Buscar interno, cliente, modelo, catálogo, vendedor…" style="min-width:280px;">
         </div>
         <div class="table-scroll" style="margin-top:12px;">
-          <table class="data-table" id="resTable"></table>
+          <table class="data-table" id="rsvTable"></table>
         </div>
       </div>
     </div>
@@ -15945,7 +15944,7 @@
 
 
   // ---------- Entregas › Reservados (para prospectar accesorios) ----------
-  const RES = {exBrand: new Set(), acc: 'todos', q: '', ready: false, sortK: 'fres', sortDir: -1};
+  const RES = {exBrand: new Set(), acc: 'todos', arr: 'todos', q: '', ready: false, sortK: 'fres', sortDir: -1};
   function resRows(){
     return ALL_ROWS.filter(r => categorize(r) === 'Reservado' && !isEntregado(r));
   }
@@ -15958,15 +15957,24 @@
   }
   function resInit(){
     if (RES.ready) return; RES.ready = true;
-    $('resAccSeg').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-      RES.acc = b.dataset.v; $('resAccSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); renderReservados();
+    $('rsvAccSeg').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      RES.acc = b.dataset.v; $('rsvAccSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); renderReservados();
     }));
-    $('resBuscar').addEventListener('input', e => { RES.q = e.target.value.trim().toUpperCase(); renderReservados(); });
-    $('resTable').addEventListener('click', e => {
+    $('rsvKpis').addEventListener('click', e => {
+      const c = e.target.closest('.rsv-card'); if (!c) return;
+      const k = c.dataset.k;
+      if (k === 'todos'){ RES.acc = 'todos'; RES.arr = 'todos'; }
+      else if (k === 'sin' || k === 'con') RES.acc = RES.acc === k ? 'todos' : k;
+      else RES.arr = RES.arr === k ? 'todos' : k;
+      $('rsvAccSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.v === RES.acc));
+      renderReservados();
+    });
+    $('rsvBuscar').addEventListener('input', e => { RES.q = e.target.value.trim().toUpperCase(); renderReservados(); });
+    $('rsvTable').addEventListener('click', e => {
       const l = e.target.closest('.pat-fi-link'); if (l && typeof fiAbrir === 'function'){ fiAbrir(l.dataset.interno); return; }
       const th = e.target.closest('th[data-k]'); if (th){ const k = th.dataset.k; if (RES.sortK === k) RES.sortDir *= -1; else { RES.sortK = k; RES.sortDir = k === 'fres' || k === 'dias' ? -1 : 1; } renderReservados(); }
     });
-    $('resXlsx').addEventListener('click', () => {
+    $('rsvXlsx').addEventListener('click', () => {
       const rows = resFiltrados();
       if (!rows.length){ showToast('No hay reservados con estos filtros'); return; }
       const data = rows.map(x => ({'Interno': x.interno, 'VIN': (x.r['Chasis'] || '').toString().trim(), 'Marca': PATENTADOS_BRAND_LABELS[x.marca] || x.marca, 'Modelo': x.modelo, 'Catalogo': x.cat, 'Color': x.color,
@@ -15984,6 +15992,8 @@
       if (RES.exBrand.has(x.marca)) return false;
       if (RES.acc === 'sin' && x.acc) return false;
       if (RES.acc === 'con' && !x.acc) return false;
+      if (RES.arr === 'si' && !x.farr) return false;
+      if (RES.arr === 'no' && x.farr) return false;
       if (RES.q){ const txt = [x.interno, x.cliente, x.modelo, x.cat, x.vendedor, (x.r['Chasis'] || '').toString(), (x.r['Nro. Operacion'] || '').toString()].join(' ').toUpperCase();
         if (!RES.q.split(/\s+/).filter(Boolean).every(w => txt.includes(w))) return false; }
       return true;
@@ -15994,18 +16004,20 @@
     resInit();
     const todos = resRows().map(resDatos);
     const lbl = b => PATENTADOS_BRAND_LABELS[b] || b;
-    const bl = $('resBrandList');
+    const bl = $('rsvBrandList');
     bl.innerHTML = CAR_BRANDS.map(b => `<button type="button" class="${RES.exBrand.has(b) ? '' : 'active'}" data-b="${b}">${escapeHtml(lbl(b))} · ${todos.filter(x => x.marca === b).length}</button>`).join('');
     bl.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => { const b = btn.dataset.b; if (RES.exBrand.has(b)) RES.exBrand.delete(b); else RES.exBrand.add(b); renderReservados(); }));
     const base = todos.filter(x => !RES.exBrand.has(x.marca));
     const sinAcc = base.filter(x => !x.acc).length, conAcc = base.length - sinAcc;
     const arr = base.filter(x => x.farr).length;
-    const card = (t, v, sub, c) => `<div class="pat-brand-card" style="cursor:default;"><div class="brand-name">${t}</div><div class="brand-count" style="color:${c}">${v.toLocaleString('es-AR')}</div><div class="brand-breakdown">${sub}</div></div>`;
-    $('resKpis').innerHTML =
-      card('📝 Reservados', base.length, 'con reserva y todavía sin facturar', 'var(--blue)') +
-      card('🎯 Sin accesorios', sinAcc, 'oportunidad para prospectar', 'var(--amber)') +
-      card('🎒 Con accesorios', conAcc, 'ya tienen accesorios cargados', 'var(--green)') +
-      card('🚛 Ya arribados', arr, `${base.length - arr} todavía sin arribar`, 'var(--text)');
+    const on = k => k === 'todos' ? (RES.acc === 'todos' && RES.arr === 'todos') : k === 'sin' ? RES.acc === 'sin' : k === 'con' ? RES.acc === 'con' : RES.arr === k;
+    const card = (k, t, v, sub, c) => `<div class="pat-brand-card rsv-card ${on(k) ? 'active' : ''}" data-k="${k}" style="cursor:pointer; ${on(k) ? `box-shadow:0 0 0 2px ${c} inset; border-color:${c};` : ''}" title="Clic para filtrar la tabla"><div class="brand-name">${t}</div><div class="brand-count" style="color:${c}">${v.toLocaleString('es-AR')}</div><div class="brand-breakdown">${sub}</div></div>`;
+    $('rsvKpis').innerHTML =
+      card('todos', '📝 Reservados', base.length, 'con reserva y todavía sin facturar · clic para ver todos', 'var(--blue)') +
+      card('sin', '🎯 Sin accesorios', sinAcc, 'oportunidad para prospectar', 'var(--amber)') +
+      card('con', '🎒 Con accesorios', conAcc, 'ya tienen accesorios cargados', 'var(--green)') +
+      card('si', '🚛 Ya arribados', arr, 'ya están en la concesionaria', 'var(--text)') +
+      card('no', '⏳ Sin arribar', base.length - arr, 'todavía no llegaron', 'var(--text-dim)');
     let rows = resFiltrados();
     const k = RES.sortK, dir = RES.sortDir;
     const val = x => k === 'fres' ? (x.fres ? x.fres.getTime() : 0) : k === 'dias' ? (x.dias === null ? -1 : x.dias) : k === 'farr' ? (x.farr ? x.farr.getTime() : 0) : (x[k] || '').toString();
@@ -16021,7 +16033,7 @@
     });
     if (!rows.length) h += `<tr><td colspan="11" class="hint">Sin reservados con estos filtros</td></tr>`;
     if (rows.length > 1000) h += `<tr><td colspan="11" class="hint">Se muestran los primeros 1000 de ${rows.length}</td></tr>`;
-    $('resTable').innerHTML = h + '</tbody>';
+    $('rsvTable').innerHTML = h + '</tbody>';
   }
 
   // ---------- Entregados sin aviso de entrega (acumulado) ----------
