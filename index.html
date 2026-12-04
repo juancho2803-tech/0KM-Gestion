@@ -881,8 +881,7 @@
   body.rol-usados #dropZoneLocked { display:none !important; }
   /* Rol "accesorios": Accesorios (Entregas y Aceleración) + Agenda de turnos (sin editar) */
   body.rol-accesorios #tabNav .tab-btn:not([data-tab="entregas"]):not([data-tab="aceleracion"]),
-  body.rol-accesorios #tabNav .fi-search,
-  body.rol-accesorios #entregasSubNav .subtab-btn:not([data-subtab="agenda"]):not([data-subtab="accesorios"]):not([data-subtab="facturados"]):not([data-subtab="patentados"]),
+  body.rol-accesorios #entregasSubNav .subtab-btn:not([data-subtab="agenda"]):not([data-subtab="accesorios"]):not([data-subtab="facturados"]):not([data-subtab="patentados"]):not([data-subtab="reservados"]),
   body.rol-accesorios #aceleracionSubNav .subtab-btn:not([data-subtab="accesorios"]),
   body.rol-accesorios #agSinEntregaBtn,
   body.rol-accesorios #dropZoneLocked { display:none !important; }
@@ -1251,6 +1250,7 @@
 
     <div class="tab-content" id="tabEntregas">
       <div class="subtab-nav" id="entregasSubNav">
+        <button class="subtab-btn" data-subtab="reservados" type="button">📝 Reservados</button>
         <button class="subtab-btn" data-subtab="facturados" type="button">🧾 Facturados</button>
         <button class="subtab-btn active" data-subtab="patentados" type="button">✅ Patentados</button>
         <button class="subtab-btn" data-subtab="agenda" type="button">📅 Agenda de turnos</button>
@@ -1758,6 +1758,29 @@
         <div class="hint" id="accTableHint" style="margin-top:10px;">Mostrando 0 de 0 registros</div>
       </div>
     </div><!-- /tabAccesorios -->
+
+    <div class="subtab-content" id="tabReservados">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>📝 Reservados</h3>
+          <div class="hint">Autos con reserva (todavía sin facturar) · sirve para prospectar accesorios antes de la facturación · clic en el interno para ver la ficha</div>
+        </div>
+        <div class="patentados-kpis" id="resKpis"></div>
+        <div class="filter-row" style="margin-top:12px; gap:10px; flex-wrap:wrap; align-items:center;">
+          <div class="pill-group"><span class="pill-group-label">Marca</span><div class="pill-list" id="resBrandList"></div></div>
+          <div class="segmented" id="resAccSeg">
+            <button type="button" class="active" data-v="todos">Todos</button>
+            <button type="button" data-v="sin">Sin accesorios</button>
+            <button type="button" data-v="con">Con accesorios</button>
+          </div>
+          <input type="search" id="resBuscar" class="month-select" placeholder="Buscar interno, cliente, modelo, vendedor…" style="min-width:240px;">
+          <button type="button" class="page-btn" id="resXlsx">⬇️ Excel</button>
+        </div>
+        <div class="table-scroll" style="margin-top:12px;">
+          <table class="data-table" id="resTable"></table>
+        </div>
+      </div>
+    </div>
 
     <div class="subtab-content" id="tabContactacion">
       <div class="panel">
@@ -9939,7 +9962,7 @@
   });
 
   // ---------- Sub-pestañas de Entregas ----------
-  const SUBTAB_TARGETS = {alistajegest:'tabAlistajeGest', facturados:'tabPatentados', patentados:'tabPatentados', averias:'tabAverias', fueradq:'tabFueraDQ', accesorios:'tabAccesorios', contactacion:'tabContactacion', clienteexterno:'tabClienteExterno', agenda:'tabAgenda'};
+  const SUBTAB_TARGETS = {reservados:'tabReservados', alistajegest:'tabAlistajeGest', facturados:'tabPatentados', patentados:'tabPatentados', averias:'tabAverias', fueradq:'tabFueraDQ', accesorios:'tabAccesorios', contactacion:'tabContactacion', clienteexterno:'tabClienteExterno', agenda:'tabAgenda'};
   document.querySelectorAll('#entregasSubNav .subtab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       if (typeof rolVista === 'function' && rolVista() && !rolVista().entregas.includes(btn.dataset.subtab)) return;
@@ -9952,6 +9975,7 @@
         try { renderPatentadosSection(); } catch(e){ console.error(e); }
       }
       if (btn.dataset.subtab === 'clienteexterno' && typeof renderClienteExternoSection === 'function') renderClienteExternoSection();
+      if (btn.dataset.subtab === 'reservados'){ try { renderReservados(); } catch(e){ console.error('renderReservados', e); } }
       if (btn.dataset.subtab === 'alistajegest'){ try { renderAlistajeGest(); } catch(e){ console.error('renderAlistajeGest', e); } }
       if (btn.dataset.subtab === 'agenda' && typeof renderAgendaSection === 'function'){ try { renderAgendaSection(); } catch(e){ console.error('renderAgendaSection', e); } }
     });
@@ -13191,6 +13215,7 @@
     safeStep(() => renderFueraDQSection(), 'renderFueraDQSection');
     safeStep(() => populateAccBrandFilter(rows), 'populateAccBrandFilter');
     safeStep(() => renderAccesoriosSection(), 'renderAccesoriosSection');
+    safeStep(() => { if ($('tabReservados').classList.contains('active')) renderReservados(); }, 'renderReservados');
     safeStep(() => populateVenBrandFilter(rows), 'populateVenBrandFilter');
     safeStep(() => renderVentasSection(), 'renderVentasSection');
     safeStep(() => renderStockSection(), 'renderStockSection');
@@ -13725,7 +13750,7 @@
   //  accesorios  → Entregas › Accesorios y Agenda · Aceleración › Accesorios
   const ROL_VISTAS = {
     usados:     {tabs:['entregas'], entregas:['agenda'], acel:[], inicio:['entregas','agenda']},
-    accesorios: {tabs:['entregas','aceleracion'], entregas:['facturados','patentados','accesorios','agenda'], acel:['accesorios'], inicio:['entregas','accesorios']},
+    accesorios: {tabs:['entregas','aceleracion'], entregas:['reservados','facturados','patentados','accesorios','agenda'], acel:['accesorios'], inicio:['entregas','accesorios']},
     call:       {tabs:['entregas'], entregas:['facturados','patentados','contactacion','agenda'], acel:[], inicio:['entregas','contactacion']}
   };
   function rolVista(){ return (CURRENT_SESSION && ROL_VISTAS[CURRENT_SESSION.role]) || null; }
@@ -15896,6 +15921,86 @@
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Entregados ' + mes);
       XLSX.writeFile(wb, `entregados_${mes}_${todayStamp()}.xlsx`);
     });
+  }
+
+
+  // ---------- Entregas › Reservados (para prospectar accesorios) ----------
+  const RES = {exBrand: new Set(), acc: 'todos', q: '', ready: false, sortK: 'fres', sortDir: -1};
+  function resRows(){
+    return ALL_ROWS.filter(r => categorize(r) === 'Reservado' && !isEntregado(r));
+  }
+  function resDatos(r){
+    const t = c => (r[c] || '').toString().trim();
+    const fres = parseDateFlexible(r['Fecha Reserva']), farr = parseDateFlexible(r['Fecha Arribo Unidad']);
+    return {r, interno: t('Interno'), marca: t('Marca').toUpperCase(), modelo: t('Modelo'), cat: t('Catalogo'), color: t('Color'), cliente: t('Cliente'),
+      vendedor: t('Vendedor'), canal: t('Canal'), ubic: t('Ubicacion'), fres, farr, dias: fres ? diasDesdeFecha(r['Fecha Reserva']) : null,
+      acc: tieneAccesorios(r), accEnv: accesoriosEnviados(r), alist: isAlistado(r)};
+  }
+  function resInit(){
+    if (RES.ready) return; RES.ready = true;
+    $('resAccSeg').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      RES.acc = b.dataset.v; $('resAccSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); renderReservados();
+    }));
+    $('resBuscar').addEventListener('input', e => { RES.q = e.target.value.trim().toUpperCase(); renderReservados(); });
+    $('resTable').addEventListener('click', e => {
+      const l = e.target.closest('.pat-fi-link'); if (l && typeof fiAbrir === 'function'){ fiAbrir(l.dataset.interno); return; }
+      const th = e.target.closest('th[data-k]'); if (th){ const k = th.dataset.k; if (RES.sortK === k) RES.sortDir *= -1; else { RES.sortK = k; RES.sortDir = k === 'fres' || k === 'dias' ? -1 : 1; } renderReservados(); }
+    });
+    $('resXlsx').addEventListener('click', () => {
+      const rows = resFiltrados();
+      if (!rows.length){ showToast('No hay reservados con estos filtros'); return; }
+      const data = rows.map(x => ({'Interno': x.interno, 'VIN': (x.r['Chasis'] || '').toString().trim(), 'Marca': PATENTADOS_BRAND_LABELS[x.marca] || x.marca, 'Modelo': x.modelo, 'Catalogo': x.cat, 'Color': x.color,
+        'Cliente': x.cliente, 'Vendedor': x.vendedor, 'Unidad de negocio': x.canal, 'Fecha Reserva': entFmt(x.fres), 'Dias desde la reserva': x.dias === null ? '' : x.dias,
+        'Arribo': x.farr ? entFmt(x.farr) : 'Sin arribar', 'Ubicacion': x.ubic, 'Alistado': x.alist ? 'SI' : 'NO',
+        'Accesorios': x.acc ? (x.accEnv ? 'SI (enviado)' : 'SI') : 'NO'}));
+      const ws = XLSX.utils.json_to_sheet(data);
+      ws['!cols'] = Object.keys(data[0]).map(k => ({wch: Math.max(12, k.length + 2)}));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Reservados');
+      XLSX.writeFile(wb, `reservados_${todayStamp()}.xlsx`);
+    });
+  }
+  function resFiltrados(){
+    return resRows().map(resDatos).filter(x => {
+      if (RES.exBrand.has(x.marca)) return false;
+      if (RES.acc === 'sin' && x.acc) return false;
+      if (RES.acc === 'con' && !x.acc) return false;
+      if (RES.q && ![x.interno, x.cliente, x.modelo, x.cat, x.vendedor, (x.r['Chasis'] || '').toString(), (x.r['Nro. Operacion'] || '').toString()].some(v => v.toUpperCase().includes(RES.q))) return false;
+      return true;
+    });
+  }
+  function renderReservados(){
+    if (!$('tabReservados') || !ALL_ROWS) return;
+    resInit();
+    const todos = resRows().map(resDatos);
+    const lbl = b => PATENTADOS_BRAND_LABELS[b] || b;
+    const bl = $('resBrandList');
+    bl.innerHTML = CAR_BRANDS.map(b => `<button type="button" class="${RES.exBrand.has(b) ? '' : 'active'}" data-b="${b}">${escapeHtml(lbl(b))} · ${todos.filter(x => x.marca === b).length}</button>`).join('');
+    bl.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => { const b = btn.dataset.b; if (RES.exBrand.has(b)) RES.exBrand.delete(b); else RES.exBrand.add(b); renderReservados(); }));
+    const base = todos.filter(x => !RES.exBrand.has(x.marca));
+    const sinAcc = base.filter(x => !x.acc).length, conAcc = base.length - sinAcc;
+    const arr = base.filter(x => x.farr).length;
+    const card = (t, v, sub, c) => `<div class="pat-brand-card" style="cursor:default;"><div class="brand-name">${t}</div><div class="brand-count" style="color:${c}">${v.toLocaleString('es-AR')}</div><div class="brand-breakdown">${sub}</div></div>`;
+    $('resKpis').innerHTML =
+      card('📝 Reservados', base.length, 'con reserva y todavía sin facturar', 'var(--blue)') +
+      card('🎯 Sin accesorios', sinAcc, 'oportunidad para prospectar', 'var(--amber)') +
+      card('🎒 Con accesorios', conAcc, 'ya tienen accesorios cargados', 'var(--green)') +
+      card('🚛 Ya arribados', arr, `${base.length - arr} todavía sin arribar`, 'var(--text)');
+    let rows = resFiltrados();
+    const k = RES.sortK, dir = RES.sortDir;
+    const val = x => k === 'fres' ? (x.fres ? x.fres.getTime() : 0) : k === 'dias' ? (x.dias === null ? -1 : x.dias) : k === 'farr' ? (x.farr ? x.farr.getTime() : 0) : (x[k] || '').toString();
+    rows.sort((a, b) => { const va = val(a), vb = val(b); return (va > vb ? 1 : va < vb ? -1 : 0) * dir; });
+    const th = (key, t) => `<th data-k="${key}" style="cursor:pointer; white-space:nowrap;">${t}${RES.sortK === key ? (RES.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+    let h = `<thead><tr>${th('interno','Interno')}${th('marca','Marca')}${th('cat','Modelo / catálogo')}${th('color','Color')}${th('cliente','Cliente')}${th('vendedor','Vendedor')}${th('fres','Fecha reserva')}${th('dias','Días')}${th('farr','Arribo')}${th('ubic','Ubicación')}<th>Accesorios</th></tr></thead><tbody>`;
+    rows.slice(0, 1000).forEach(x => {
+      h += `<tr><td><span class="pat-fi-link" data-interno="${escapeHtml(x.interno)}" title="Ver la ficha" style="cursor:pointer; font-weight:700; color:var(--blue); text-decoration:underline dotted;">${escapeHtml(x.interno)}</span></td>
+        <td>${escapeHtml(lbl(x.marca))}</td><td>${escapeHtml(x.modelo)}${x.cat ? `<div class="hint" style="font-size:11.5px;">${escapeHtml(x.cat)}</div>` : ''}</td><td>${escapeHtml(x.color)}</td>
+        <td>${escapeHtml(x.cliente)}</td><td>${escapeHtml(x.vendedor)}</td><td>${entFmt(x.fres)}</td><td style="text-align:center;">${x.dias === null ? '—' : x.dias}</td>
+        <td>${x.farr ? entFmt(x.farr) : '<span class="hint">Sin arribar</span>'}</td><td>${escapeHtml(x.ubic || '—')}</td>
+        <td>${x.acc ? `<span class="badge-entrega ok">🎒 ${x.accEnv ? 'Enviado' : 'Cargados'}</span>` : '<span class="badge-entrega bad">🎯 Sin accesorios</span>'}</td></tr>`;
+    });
+    if (!rows.length) h += `<tr><td colspan="11" class="hint">Sin reservados con estos filtros</td></tr>`;
+    if (rows.length > 1000) h += `<tr><td colspan="11" class="hint">Se muestran los primeros 1000 de ${rows.length}</td></tr>`;
+    $('resTable').innerHTML = h + '</tbody>';
   }
 
   // ---------- Entregados sin aviso de entrega (acumulado) ----------
