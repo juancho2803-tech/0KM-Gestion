@@ -12066,7 +12066,7 @@
   const CONTACT_ALERT_INTERVAL_MS = 60 * 60 * 1000; // 1 hora
   let lastContactAlertPopupAt = 0;
   function maybeShowContactAlertPopup(sinResolver){
-    if (!CURRENT_SESSION || !['entregas','admin','call'].includes(CURRENT_SESSION.role)) return;
+    if (!CURRENT_SESSION || !['entregas','admin','call','usuario'].includes(CURRENT_SESSION.role)) return;
     if (!sinResolver || sinResolver <= 0) return;
     const now = Date.now();
     if (now - lastContactAlertPopupAt < CONTACT_ALERT_INTERVAL_MS) return;
@@ -14717,6 +14717,8 @@
   const agSlot = (f, h, e) => f + '|' + h + '|' + e;
   const agHoraMin = h => { const [a,b] = h.split(':').map(Number); return (a || 0) * 60 + (b || 0); };
   function agCanEdit(){ return !!(CURRENT_SESSION && ['admin','entregas','call'].includes(CURRENT_SESSION.role)); }
+  // Desde Contactación también puede dar / reprogramar turnos el rol usuario (en la Agenda sigue en solo lectura)
+  function agCanEditContact(){ return agCanEdit() || !!(CURRENT_SESSION && CURRENT_SESSION.role === 'usuario'); }
   function agCfg(){ return AG.cfg || AG_CFG_DEFAULT; }
   function agPlantilla(d){
     const dow = d.getDay();
@@ -15499,7 +15501,7 @@
       // el botón se muestra igual aunque todavía no haya llegado.
       if (!AG.loadedOnce && !AG.loading && !AG.contactTry){ AG.contactTry = true; agAsegurarCarga(); }
       const ya = AG.loadedOnce ? agTurnosDe(interno) : [];
-      const btn = agCanEdit() ? `<button type="button" class="page-btn ag-dar-turno" data-interno="${escapeHtml(interno)}" style="padding:3px 8px; font-size:11.5px;">${ya.length ? '🔁 Reprogramar' : '📅 Dar turno'}</button>` : '';
+      const btn = agCanEditContact() ? `<button type="button" class="page-btn ag-dar-turno" data-interno="${escapeHtml(interno)}" style="padding:3px 8px; font-size:11.5px;">${ya.length ? '🔁 Reprogramar' : '📅 Dar turno'}</button>` : '';
       return ya.map(t => `<div class="ag-contact-turno">${(AG_ESTADOS[t.estado] || {icon:''}).icon} ${entFmt(agFromKey(t.fecha)).slice(0,5)} ${escapeHtml(t.hora)} · ${escapeHtml(t.entregador)}</div>`).join('') + btn;
     } catch(e){ return ''; }
   }
@@ -16372,7 +16374,7 @@
   // toque nada en la pantalla, cada una hora se vuelve a evaluar si hay casos sin
   // trabajar/sin respuesta del cliente y, si los hay, se muestra el popup de nuevo.
   setInterval(() => {
-    if (CURRENT_SESSION && ['entregas','admin','call'].includes(CURRENT_SESSION.role) && typeof renderContactacionSection === 'function'){
+    if (CURRENT_SESSION && ['entregas','admin','call','usuario'].includes(CURRENT_SESSION.role) && typeof renderContactacionSection === 'function'){
       renderContactacionSection();
     }
   }, 60 * 60 * 1000);
