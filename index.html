@@ -13835,9 +13835,9 @@
     }
   }
 
-  // El rol "usuario" no debe ver la subpestaña Contactación (queda para admin/entregas).
+  // Subpestaña Contactación: admin, entregas, call y usuario (los demás roles no la ven).
   function updateContactacionAccess(){
-    const puedeVerContactacion = !!(CURRENT_SESSION && ['admin','entregas','call'].includes(CURRENT_SESSION.role));
+    const puedeVerContactacion = !!(CURRENT_SESSION && ['admin','entregas','call','usuario'].includes(CURRENT_SESSION.role));
     const btn = document.querySelector('#entregasSubNav .subtab-btn[data-subtab="contactacion"]');
     if (btn) btn.style.display = puedeVerContactacion ? '' : 'none';
     if (!puedeVerContactacion && $('tabContactacion') && $('tabContactacion').classList.contains('active')){
