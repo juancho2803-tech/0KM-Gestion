@@ -11189,27 +11189,35 @@
   const teBucketR = n => TE_BUCKETS_RES.findIndex(b => n >= b.min && n <= b.max);
   const TE = {exBrand:new Set(), exCanal:new Set(), inv:new Set(['si','no']), desgPor:'marca', desgMet:'fac', afMet:'fac', sel:null, cacheRef:null, cache:null, ready:false};
   const TE_ETAPAS = [
-    ['arribo', 'Arribo de la unidad', '🚛'], ['alistaje', 'Alistaje', '🧹'], ['averia', 'Resolución de avería', '⚠️'], ['accesorios', 'Accesorios', '🎒'],
-    ['pagofab', 'Pago a fábrica', '🏭'], ['certificado', 'Certificado de fábrica', '📄'], ['credito', 'Liquidación del crédito', '💳'],
-    ['gi', 'Gestoría interna', '🏢'], ['patente', 'Gestoría externa / patentamiento', '🏛️'], ['geac', 'Carpeta GEAC', '📋'],
-    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'], ['entrega', 'Entrega (desde el patentamiento)', '🚚']
+    ['pagofab', 'Pago a fábrica', '🏭'],
+    ['arribo', 'Arribo de la unidad', '🚛'],
+    ['certificado', 'Certificado de fábrica', '📄'],
+    ['credito', 'Liquidación del crédito', '💳'],
+    ['gi', 'Gestoría interna', '🏢'],
+    ['patente', 'Gestoría externa / patentamiento', '🏛️'],
+    ['alistaje', 'Alistaje', '🧹'],
+    ['averia', 'Resolución de avería', '⚠️'],
+    ['accesorios', 'Accesorios', '🎒'],
+    ['geac', 'Carpeta GEAC', '📋'],
+    ['bloqueo', 'Bloqueo de saldo / pago', '🔒'],
+    ['entrega', 'Entrega (desde el patentamiento)', '🚚']
   ];
   // Fin de cada área (fecha en que terminó su parte), tomada directo de la base
   const teUp = (r, c) => (r[c] || '').toString().trim().toUpperCase();
   const teDt = (r, c) => entMid(parseDateFlexible(r[c]));
   const TE_AF = [
-    ['entrega', '🚚 Entrega', u => u.E],
-    ['arribo', '🚛 Arribo de la unidad', u => teDt(u.r, 'Fecha Arribo Unidad')],
-    ['alistaje', '🧹 Alistaje', u => teDt(u.r, 'Fecha Alistaje')],
-    ['averia', '⚠️ Cierre de avería', u => tuvoAveria(u.r) ? teDt(u.r, 'Fecha Cierre Averia') : null],
-    ['accesorios', '🎒 Accesorios (regreso)', u => teUp(u.r, 'Enviado a Accesorios') === 'SI' ? teDt(u.r, 'Fecha Regreso de Accesorios') : null],
     ['pagofab', '🏭 Pago a fábrica', u => teDt(u.r, 'Fecha Pago Fab')],
+    ['arribo', '🚛 Arribo de la unidad', u => teDt(u.r, 'Fecha Arribo Unidad')],
     ['certificado', '📄 Arribo del certificado', u => teDt(u.r, 'Fecha Arribo Certificado')],
     ['credito', '💳 Liquidación del crédito', u => teUp(u.r, 'Credito?') === 'SI' ? teDt(u.r, 'Fecha Liquidacion Credito') : null],
     ['gi', '🏢 Gestoría interna (listo)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? (teDt(u.r, 'Fecha Listo GI') || teDt(u.r, 'Fecha Entrega Tramite GE')) : (teDt(u.r, 'Fecha Gestoria') || teDt(u.r, 'Fecha Listo GI'))],
     ['patente', '🏛️ Patentamiento', u => u.P, 'fac'],
+    ['alistaje', '🧹 Alistaje', u => teDt(u.r, 'Fecha Alistaje')],
+    ['averia', '⚠️ Cierre de avería', u => tuvoAveria(u.r) ? teDt(u.r, 'Fecha Cierre Averia') : null],
+    ['accesorios', '🎒 Accesorios (regreso)', u => teUp(u.r, 'Enviado a Accesorios') === 'SI' ? teDt(u.r, 'Fecha Regreso de Accesorios') : null],
     // GEAC: la carpeta sale después del patentamiento → solo se mide desde el patentamiento
-    ['geac', '📋 Carpeta a GEAC (solo desde patentamiento)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? teDt(u.r, 'Fecha Entrega Tramite a GEAC') : null, 'pat']
+    ['geac', '📋 Carpeta a GEAC (solo desde patentamiento)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? teDt(u.r, 'Fecha Entrega Tramite a GEAC') : null, 'pat'],
+    ['entrega', '🚚 Entrega', u => u.E]
   ];
   // días desde ini hasta fin: null si no hay fin · -1 si terminó antes del inicio
   const teDiasAF = (ini, fin) => (!ini || !fin) ? null : (fin < ini ? -1 : (diasHabilesSLA(ini, fin) || 0));
