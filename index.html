@@ -2943,7 +2943,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>🧩 Objetivo y responsabilidad por área</h3>
-            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Fechas simples: cada área se mide desde la facturación hasta que terminó; las que dependen de un trámite, desde la fecha real de ese trámite (certificado desde el pago a fábrica, gestoría externa desde gestoría interna, GEAC y entrega desde el patentamiento). <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>propia</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b> el plazo corre desde el patentamiento: si se pasó, la culpa es del área que dejó el auto listo después del plazo, o —si ya estaba listo— propia solo si se demoró en contactar / dar el turno; si no, agenda llena o fecha elegida por el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
+            <div class="hint">Autos <b>facturados</b> en el rango de fechas. Fechas simples: cada área se mide desde la facturación hasta que terminó; las que dependen de un trámite, desde la fecha real de ese trámite (certificado desde el pago a fábrica, gestoría externa desde gestoría interna, GEAC y entrega desde el patentamiento). <b>Superó el objetivo</b> = tardó más que su objetivo, sin importar quién tuvo la culpa. Después se aclara la responsabilidad: <b>responsabilidad del área</b> si el área se pasó de su objetivo desde que pudo empezar (en <b>entrega</b> el plazo corre desde el patentamiento: si se pasó, la culpa es del área que dejó el auto listo después del plazo, o —si ya estaba listo— de Entregas solo si se demoró en contactar / dar el turno; si no, agenda llena o fecha elegida por el cliente); <b>área previa</b> si cumplió su parte pero arrancó tarde por otra (ej.: accesorios demorado por un alistaje tardío).</div>
           </div>
           <div class="table-scroll"><table class="data-table" id="teAreas"></table></div>
         </div>
@@ -11229,7 +11229,9 @@
   const tePct = (n, t) => t ? Math.round(n / t * 100) : 0;
 
   function teUnits(){
-    if (TE.cacheRef === ALL_ROWS && TE.cache) return TE.cache;
+    // Se recalcula si cambia la base o cualquier objetivo (los % dependen de los objetivos fijados)
+    const objSig = JSON.stringify(entObjetivos());
+    if (TE.cacheRef === ALL_ROWS && TE.cache && TE.cacheObj === objSig) return TE.cache;
     const out = [];
     ALL_ROWS.forEach(r => {
       if (!esAutoValidoSLA(r)) return;
@@ -11252,7 +11254,7 @@
       u.dCT = u.fC && u.E && u.E >= u.fC ? (diasHabilesSLA(u.fC, u.E) || 0) : null;
       out.push(u);
     });
-    TE.cacheRef = ALL_ROWS; TE.cache = out;
+    TE.cacheRef = ALL_ROWS; TE.cache = out; TE.cacheObj = objSig;
     return out;
   }
   function teEnriquecer(u){
@@ -11502,7 +11504,7 @@
     }
 
     // ---- Objetivo y responsabilidad por área ----
-    let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th><th>Promedio</th><th>En objetivo</th><th>Superó el objetivo</th><th title="Entrega: solo cuando se demoró en contactar / dar el turno">Culpa propia</th><th>Por otra área / causa</th></tr></thead><tbody>`;
+    let ah = `<thead><tr><th>Área</th><th>Objetivo</th><th>Autos</th><th>Promedio</th><th>En objetivo</th><th>Superó el objetivo</th><th title="Entrega: solo cuando se demoró en contactar / dar el turno">Responsabilidad área</th><th>Por otra área / causa</th></tr></thead><tbody>`;
     TE_ETAPAS.forEach(([k, lbl, ic]) => {
       const us = bArea.filter(u => u.te[k]);
       if (!us.length) return;
@@ -11547,7 +11549,7 @@
       if (s.fuera) us = us.filter(u => u.te[s.k].fuera);
       if (s.resp) us = us.filter(u => u.te[s.k].resp === s.resp && (!s.prev || u.te[s.k].prev === s.prev));
       tit = `${et[2]} ${et[1]}` + (s.b !== undefined ? ` · ${TE_BUCKETS[s.b].l}` : '') + (s.fuera ? ' · superó el objetivo' : '') +
-        (s.resp === 'propia' ? ' · responsabilidad propia' : '') + (s.resp === 'previa' ? ` · por otra área / causa${s.prev ? ': ' + tePrevLbl(s.prev).replace(/<[^>]*>/g, '') : ''}` : '');
+        (s.resp === 'propia' ? ' · responsabilidad del área' : '') + (s.resp === 'previa' ? ` · por otra área / causa${s.prev ? ': ' + tePrevLbl(s.prev).replace(/<[^>]*>/g, '') : ''}` : '');
     }
     const area = s.m === 'area' ? s.k : null;
     const af = s.m === 'af';
@@ -11556,7 +11558,7 @@
     let h = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo</th><th>Cliente</th><th>Unidad de negocio</th><th>Reserva</th><th>Facturación</th><th>Patentamiento</th><th>Entrega</th><th>Reserva→entrega</th><th>Fact.→entrega</th><th>Patent.→entrega</th><th title="Novedad registrada: Ok para turno o asignación en la Agenda (lo primero)">📞 Contactado</th><th title="Días hábiles entre que se contactó y la entrega (fecha que eligió el cliente / agenda)">Contactado→entrega</th>${af ? '<th>Fin del área</th><th>Días</th>' : area ? '<th>Debía empezar</th><th>Pudo empezar</th><th>Terminó</th><th>Días</th><th>Responsable</th>' : '<th>Plazo</th>'}</tr></thead><tbody>`;
     us.slice(0, 500).forEach(u => {
       const t = area ? u.te[area] : null;
-      const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Propia</b>' : (t.resp === 'previa' ? tePrevLbl(t.prev) : '<span style="color:var(--green);">En objetivo</span>')) : '';
+      const resp = t ? (t.resp === 'propia' ? '<b style="color:var(--red);">Del área</b>' : (t.resp === 'previa' ? tePrevLbl(t.prev) : '<span style="color:var(--green);">En objetivo</span>')) : '';
       h += `<tr data-i="${escapeHtml(u.interno)}" style="cursor:pointer;" title="Ver la ficha"><td><b>${escapeHtml(u.interno)}</b></td><td>${escapeHtml(brandLabel(u.marca))}</td><td>${escapeHtml((u.r['Modelo'] || '').toString())}</td><td>${escapeHtml((u.r['Cliente'] || '').toString())}</td><td>${escapeHtml(u.canalTE)}</td>
         <td>${entFmt(u.R)}</td><td>${entFmt(u.fv)}</td><td>${entFmt(u.P)}</td><td>${entFmt(u.E)}</td><td style="text-align:center;">${u.dResE === null ? '—' : u.dResE + ' dh'}</td><td style="text-align:center;">${u.dFac === null ? '—' : u.dFac + ' dh'}</td><td style="text-align:center;">${u.dPatE === null ? '—' : u.dPatE + ' dh'}</td><td>${entFmt(u.fC)}</td><td style="text-align:center;">${u.dCT === null ? '—' : u.dCT + ' dh'}</td>` +
         (af ? `<td>${entFmt(u._afFin)}</td><td style="text-align:center;"><b>${u._afD < 0 ? 'antes' : u._afD + ' dh'}</b></td>` : area ? `<td>${entFmt(t.exp)}</td><td>${entFmt(t.start)}</td><td>${entFmt(t.end)}</td><td style="text-align:center;">${t.d}${t.corridos ? ' d' : ' dh'} <small class="hint">(obj. ${t.obj})</small></td><td>${resp}</td>` : `<td>${!u.E ? '—' : u.tarde ? `<b style="color:var(--red);">+${u.atraso} dh</b>` : '<span style="color:var(--green);">en plazo</span>'}</td>`) + '</tr>';
