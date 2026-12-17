@@ -7312,6 +7312,7 @@
     // En Ford, si hubo avería, se considera también la fecha de resolución. Objetivo: 2 días hábiles.
     const accesoriosUniversoAcel = autos.filter(r => {
       if (!tieneAccesorios(r)) return false;
+      if (accPostEntrega(r)) return false; // accesorios abiertos después de la entrega: no cuentan
       if (!['Reservado','Facturado','Patentado'].includes(categorize(r))) return false;
       if (!acelPassesFilters('Accesorios', r)) return false;
       const entregado = isEntregado(r);
@@ -9857,6 +9858,29 @@
     return (row['Fecha Turno Alistaje'] || '').toString().trim() !== '';
   }
 
+  // Regla: accesorios POSTERIORES a la entrega no cuentan en el tablero.
+  // Referencia de entrega = aviso de entrega (Fecha Entrega Unidad) y/o turno de entrega ya cumplido
+  // (lo primero que haya). Si el auto ya se entregó y la orden de accesorios se mandó después de esa
+  // fecha (o nunca se mandó antes de entregar), es un trabajo post-entrega: no corre plazo ni pendiente.
+  function accRefEntrega(row){
+    const hoy = new Date(); const hoyMid = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const av = parseDateFlexible(row['Fecha Entrega Unidad']);
+    let tu = parseDateFlexible(row['Fecha Turno Entrega']); if (tu && tu > hoyMid) tu = null;
+    const c = [av, tu].filter(Boolean);
+    return c.length ? new Date(Math.min(...c.map(d => d.getTime()))) : null;
+  }
+  function accPostEntrega(row){
+    if (!isEntregado(row)) return false;
+    const ref = accRefEntrega(row);
+    const env = parseDateFlexible(row['Fecha Envio a Accesorios']);
+    const reg = parseDateFlexible(row['Fecha Regreso de Accesorios']);
+    const mid = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    if (!env){
+      // nunca se mandó antes de entregar (salvo que haya regreso previo a la entrega)
+      return !(reg && ref && mid(reg) <= mid(ref));
+    }
+    return !!ref && mid(env) > mid(ref);
+  }
   function tieneAccesorios(row){
     return (row['Accesorios'] || '').toString().trim().toUpperCase() === 'SI';
   }
@@ -10275,7 +10299,8 @@
     const Eacc = up('Enviado a Accesorios') === 'SI' ? ok(dt('Fecha Envio a Accesorios')) : null;
     // Accesorios es una sola etapa: desde la facturación o el alistaje (lo último) hasta el regreso.
     void Eacc;
-    etapa('accesorios', 'accesorios', 'Accesorios', 'fisico', Cacc, iniAcc, OBJ.accesorios);
+    // Accesorios mandados después de la entrega (aviso / turno): no forman parte del circuito
+    if (!accPostEntrega(r)) etapa('accesorios', 'accesorios', 'Accesorios', 'fisico', Cacc, iniAcc, OBJ.accesorios);
     // Documental
     etapa('pagofab', 'pagofab', 'Pago fábrica', 'documental', pagoFab, [{d:fv}], OBJ.pagofab);
     etapa('certificado', 'certificado', 'Certificado', 'documental', certificado, [{d:pagoFab, k:'pagofab'}], OBJ.certificado, true);
@@ -11293,7 +11318,7 @@
     ['patente', '🏛️ Patentamiento', u => u.P, 'fac'],
     ['alistaje', '🧹 Alistaje', u => teDt(u.r, 'Fecha Alistaje')],
     ['averia', '⚠️ Cierre de avería', u => tuvoAveria(u.r) ? teDt(u.r, 'Fecha Cierre Averia') : null],
-    ['accesorios', '🎒 Accesorios (regreso)', u => teUp(u.r, 'Enviado a Accesorios') === 'SI' ? teDt(u.r, 'Fecha Regreso de Accesorios') : null],
+    ['accesorios', '🎒 Accesorios (regreso)', u => teUp(u.r, 'Enviado a Accesorios') === 'SI' && !accPostEntrega(u.r) ? teDt(u.r, 'Fecha Regreso de Accesorios') : null],
     // GEAC: la carpeta sale después del patentamiento → solo se mide desde el patentamiento
     ['geac', '📋 Carpeta a GEAC (solo desde patentamiento)', u => teUp(u.r, 'Patenta?') === 'MAIPU' ? teDt(u.r, 'Fecha Entrega Tramite a GEAC') : null, 'pat'],
     ['entrega', '🚚 Entrega', u => u.E]
