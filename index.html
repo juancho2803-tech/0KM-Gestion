@@ -1629,6 +1629,13 @@
         </div>
         <div class="table-scroll" style="max-height:640px;"><table class="data-table" id="algTabla"></table></div>
       </div>
+      <div class="panel" id="algManPanel" style="display:none;">
+        <div class="panel-head">
+          <h3>📝 Alistados pendientes de grabar en Circuito Integral</h3>
+          <div class="hint">Se marcaron como alistados en la app porque la base no trae la Fecha Alistaje. Hay que cargarlos en Circuito Integral: cuando la base traiga la fecha, salen solos de esta lista.</div>
+        </div>
+        <div class="table-scroll"><table class="data-table" id="algManTabla"></table></div>
+      </div>
     </div>
 
     <div class="subtab-content" id="tabFueraDQ">
@@ -3767,7 +3774,7 @@
       if (!seccion.startsWith('snapshot_')) showToast('⚠️ Tu rol (Accesorios) solo puede consultar esta sección, no modificarla.', true);
       return Promise.reject(new Error('Tu rol solo puede cargar observaciones de accesorios.'));
     }
-    if (CURRENT_SESSION && (CURRENT_SESSION.role === 'entregas' || CURRENT_SESSION.role === 'call') && seccion !== 'contactacion' && seccion !== 'contactacionfinalizado' && seccion !== 'bloqueosaldo' && seccion !== 'clienteexterno' && seccion !== 'excepcion' && seccion !== 'turnoinfo' && seccion !== 'notaentrega' && seccion !== 'alistajecfg' && !seccion.startsWith('snapshot_')){
+    if (CURRENT_SESSION && (CURRENT_SESSION.role === 'entregas' || CURRENT_SESSION.role === 'call') && seccion !== 'contactacion' && seccion !== 'contactacionfinalizado' && seccion !== 'bloqueosaldo' && seccion !== 'clienteexterno' && seccion !== 'excepcion' && seccion !== 'turnoinfo' && seccion !== 'notaentrega' && seccion !== 'alistajecfg' && seccion !== 'alistajemanual' && !seccion.startsWith('snapshot_')){
       showToast('⚠️ Tu rol (entregas) solo puede editar Contactación.', true);
       return Promise.reject(new Error('Rol sin permiso de edición para esta sección'));
     }
@@ -3854,6 +3861,8 @@
     });
     
     return rows.map(r => {
+      // Alistaje marcado a mano en la app: no se sube como si viniera de Circuito Integral
+      if (r.__alistManual){ r = Object.assign({}, r); r['Fecha Alistaje'] = r.__fAlistBase || ''; }
       const trimmed = {};
       BASE_COLUMNS.forEach(c => {
         const normalized = (c || '').toString().trim().toUpperCase();
@@ -4995,7 +5004,12 @@
     $('algLimpiar').addEventListener('click', () => { CAR_BRANDS.forEach(b => ALG.marcas.add(b)); ['Patentado', 'Facturado', 'Reservado', 'Sin operacion'].forEach(x => ALG.estados.add(x)); ALG.allCanales.forEach(x => ALG.canales.add(x));
       ALG.card = null; ALG.cell = null; ALG.ubic = null; ALG.q = ''; $('algBuscar').value = ''; renderAlistajeGest(); });
     let t; $('algBuscar').addEventListener('input', e => { clearTimeout(t); t = setTimeout(() => { ALG.q = e.target.value.trim().toLowerCase(); renderAlistajeGest(); }, 200); });
-    $('algTabla').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr && typeof fiAbrir === 'function') fiAbrir(tr.dataset.i); });
+    $('algTabla').addEventListener('click', e => {
+      const b = e.target.closest('.alg-marcar'); if (b){ e.stopPropagation(); algMarcarAlistado(b.dataset.i, true); return; }
+      const tr = e.target.closest('tr[data-i]'); if (tr && typeof fiAbrir === 'function') fiAbrir(tr.dataset.i); });
+    $('algManTabla').addEventListener('click', e => {
+      const b = e.target.closest('.alg-desmarcar'); if (b){ e.stopPropagation(); algMarcarAlistado(b.dataset.i, false); return; }
+      const tr = e.target.closest('tr[data-i]'); if (tr && typeof fiAbrir === 'function') fiAbrir(tr.dataset.i); });
     $('algVista').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; ALG.vista = b.dataset.v;
       $('algVista').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b)); renderAlistajeGest(); });
     $('algFecha').addEventListener('change', e => { const v = e.target.value; ALG.ref = v ? new Date(v + 'T00:00:00') : null; renderAlistajeGest(); });
@@ -5163,7 +5177,7 @@
     const filtros = [ALG.card && ALG_CARDS.find(c => c.k === ALG.card).t, ALG.cell && ((ALG.cell.e ? STK_EST_LBL[ALG.cell.e] : 'Todos los estados') + ' · ' + (ALG.cell.m ? lblM(ALG.cell.m) : 'todas las marcas')), ALG.ubic && '📍 ' + ALG.ubic].filter(Boolean);
     $('algHint').textContent = `${rows.length} autos${filtros.length ? ' · ' + filtros.join(' + ') : ''} · ordenados por prioridad: patentados → facturados → reservados → stock; dentro de cada uno, primero los de turno de alistaje hoy o vencido y después los que más esperan`;
     const chip = (t, c) => `<span class="stk-chip" style="border-color:${c}; color:${c};">${t}</span>`;
-    $('algTabla').innerHTML = `<thead><tr><th>Prioridad</th><th>Interno</th><th>Marca</th><th>Modelo · color</th><th>Estado</th><th style="text-align:right;">Esperando</th><th>Ubicación</th><th>Turno alistaje</th><th>Avería · accesorios · usado</th></tr></thead><tbody>` +
+    $('algTabla').innerHTML = `<thead><tr><th>Prioridad</th><th>Interno</th><th>Marca</th><th>Modelo · color</th><th>Estado</th><th style="text-align:right;">Esperando</th><th>Ubicación</th><th>Turno alistaje</th><th>Avería · accesorios · usado</th>${puedeMarcarAlist() ? '<th title="El alistaje se hizo pero no figura en Circuito Integral">Ya alistado</th>' : ''}</tr></thead><tbody>` +
       (rows.length ? rows.slice(0, 600).map(([r, x]) => {
         const p = ALG_PRIO[x.prio];
         return `<tr data-i="${escapeHtml(stkTxt(r, 'Interno'))}" style="cursor:pointer;"><td><span class="stk-chip" style="border-color:${p.c}; color:${p.c}; font-weight:700;">${p.t}</span></td>
@@ -5172,8 +5186,39 @@
           <td style="text-align:right; font-weight:700; color:${x.vencido ? 'var(--red)' : (x.espera > 5 ? 'var(--amber)' : 'var(--text)')};">${x.espera} dh${x.vencido ? '<div style="font-size:10.5px;">vencido</div>' : ''}</td>
           <td>${escapeHtml(stkTxt(r, 'Ubicacion') || '—')}</td>
           <td>${x.tAl ? (x.tAl.getTime() === algHoy().getTime() ? `<b style="color:var(--blue);">HOY</b><div class="hint">debe terminarse hoy</div>` : x.tAl < algHoy() ? `<b style="color:var(--red);">${entFmt(x.tAl)}</b><div style="font-size:10.5px; color:var(--red);">vencido</div>` : entFmt(x.tAl)) : '<span class="hint">sin turno</span>'}</td>
-          <td>${[x.averia && chip('⚠️ avería', 'var(--red)'), x.acc && chip('🎒 accesorios', 'var(--orange)'), x.usado && chip('🚗 recibe usado', 'var(--amber)')].filter(Boolean).join('') || '<span class="hint">—</span>'}</td></tr>`; }).join('')
-      : '<tr><td colspan="9" class="table-empty">Nada pendiente de alistar con estos filtros 🎉</td></tr>') + '</tbody>';
+          <td>${[x.averia && chip('⚠️ avería', 'var(--red)'), x.acc && chip('🎒 accesorios', 'var(--orange)'), x.usado && chip('🚗 recibe usado', 'var(--amber)')].filter(Boolean).join('') || '<span class="hint">—</span>'}</td>${puedeMarcarAlist() ? `<td><button type="button" class="page-btn alg-marcar" data-i="${escapeHtml(stkTxt(r, 'Interno'))}" style="font-size:11.5px; white-space:nowrap;" title="Marcar como alistado: se hizo pero no se grabó en Circuito Integral">✅ Alistado</button></td>` : ''}</tr>`; }).join('')
+      : '<tr><td colspan="10" class="table-empty">Nada pendiente de alistar con estos filtros 🎉</td></tr>') + '</tbody>';
+    algRenderManual();
+  }
+  function algRenderManual(){
+    const man = (ALL_ROWS || []).filter(r => r.__alistManual && !isEntregado(r));
+    $('algManPanel').style.display = man.length ? '' : 'none';
+    if (!man.length) return;
+    $('algManTabla').innerHTML = `<thead><tr><th>Interno</th><th>Marca</th><th>Modelo · color</th><th>Estado</th><th>Fecha de alistaje (marcada)</th><th>Marcado por</th>${puedeMarcarAlist() ? '<th></th>' : ''}</tr></thead><tbody>` +
+      man.map(r => { const rec = alistManualRec(r) || {}; const i = stkTxt(r, 'Interno');
+        return `<tr data-i="${escapeHtml(i)}" style="cursor:pointer;"><td><b>${escapeHtml(i)}</b></td><td>${escapeHtml(PATENTADOS_BRAND_LABELS[stkTxt(r, 'Marca').toUpperCase()] || stkTxt(r, 'Marca'))}</td>
+          <td>${escapeHtml(stkTxt(r, 'Modelo'))}<div class="hint">${escapeHtml(stkTxt(r, 'Color'))}</div></td><td>${escapeHtml(categorize(r))}</td>
+          <td><b style="color:var(--green);">${escapeHtml(rec.fechaSolucion || '')}</b></td><td>${escapeHtml(rec.observacion || '—')}</td>
+          ${puedeMarcarAlist() ? `<td><button type="button" class="page-btn alg-desmarcar" data-i="${escapeHtml(i)}" style="font-size:11.5px;">↩️ Deshacer</button></td>` : ''}</tr>`; }).join('') + '</tbody>';
+  }
+  function algMarcarAlistado(interno, marcar){
+    const hoy = new Date(), hoyTxt = String(hoy.getDate()).padStart(2,'0') + '/' + String(hoy.getMonth()+1).padStart(2,'0') + '/' + hoy.getFullYear();
+    let fecha = '';
+    if (marcar){
+      fecha = prompt(`Interno ${interno}: ¿qué día se alistó? (dd/mm/aaaa)\nQueda marcado como alistado hasta que la base de Circuito Integral traiga la fecha.`, hoyTxt);
+      if (fecha === null) return;
+      fecha = fecha.trim();
+      if (!parseDateFlexible(fecha)){ showToast('⚠️ Fecha inválida. Usá dd/mm/aaaa'); return; }
+    } else if (!confirm(`¿Deshacer la marca de alistado del interno ${interno}?`)) return;
+    const user = (CURRENT_SESSION && (CURRENT_SESSION.username || CURRENT_SESSION.user)) || '';
+    const datos = marcar ? {estadoAveria:'SI', fechaSolucion: fecha, observacion: user + ' · ' + hoyTxt} : {estadoAveria:'', fechaSolucion:'', observacion:''};
+    // se aplica al instante y se guarda en la nube (si falla, se revierte)
+    const previo = OBSERVATIONS.get(obsKey(interno, 'alistajemanual'));
+    OBSERVATIONS.set(obsKey(interno, 'alistajemanual'), Object.assign({interno, seccion:'alistajemanual'}, datos));
+    applyAlistManual(); renderAlistajeGest();
+    Promise.resolve(saveObservation(interno, 'alistajemanual', datos)).then(() => showToast(marcar ? `✅ ${interno} marcado como alistado` : `↩️ ${interno} vuelve a pendiente de alistar`))
+      .catch(err => { OBSERVATIONS.set(obsKey(interno, 'alistajemanual'), previo || {interno, seccion:'alistajemanual', estadoAveria:'', fechaSolucion:'', observacion:''}); applyAlistManual(); renderAlistajeGest();
+        showToast('⚠️ No se pudo guardar: ' + (err && err.message || err)); });
   }
 
   // ================= 📦 Stock sin entregar =================
@@ -9771,6 +9816,24 @@
     patTipoCompraFilter = 'todos';
   }
 
+  // ---- Alistaje marcado a mano (se hizo pero no se grabó en Circuito Integral) ----
+  // Observación seccion 'alistajemanual': estadoAveria 'SI' · fechaSolucion = día del alistaje ·
+  // observacion = usuario que lo marcó. Mientras la base no traiga la Fecha Alistaje, la app usa
+  // esa fecha; cuando la base la trae, manda la base y el auto sale de "pendientes de grabar".
+  function alistManualRec(r){
+    const i = (r['Interno'] || '').toString().trim();
+    const rec = i ? OBSERVATIONS.get(obsKey(i, 'alistajemanual')) : null;
+    return rec && (rec.estadoAveria || '').toString().trim().toUpperCase() === 'SI' && (rec.fechaSolucion || '').toString().trim() ? rec : null;
+  }
+  function applyAlistManual(){
+    (ALL_ROWS || []).forEach(r => {
+      if (r.__fAlistBase === undefined) r.__fAlistBase = (r['Fecha Alistaje'] || '').toString().trim();
+      const rec = r.__fAlistBase ? null : alistManualRec(r);
+      r['Fecha Alistaje'] = rec ? rec.fechaSolucion : r.__fAlistBase;
+      r.__alistManual = !!rec;
+    });
+  }
+  const puedeMarcarAlist = () => !!(CURRENT_SESSION && ['admin','entregas','usuario'].includes(CURRENT_SESSION.role));
   function isAlistado(row){
     return (row['Fecha Alistaje'] || '').toString().trim() !== '';
   }
@@ -11649,7 +11712,11 @@
   // ---- Base por fecha de arribo (complemento) ----
   function compSetLabel(){
     if (!$('dropSubArribo')) return;
-    $('dropSubArribo').textContent = BASE_COMP_META ? `Cargada ${BASE_COMP_META.fecha} · suma ${BASE_COMP_META.suma} autos (${BASE_COMP_META.propias} unidades propias / demo)` : 'Suma al historial y a la ficha los autos que no trae la base por pedido';
+    let tsC = BASE_COMP_META && BASE_COMP_META.ts;
+    if (BASE_COMP_META && !tsC && BASE_COMP_META.fecha){ const d = parseDateFlexible(BASE_COMP_META.fecha.toString().split(',')[0]); tsC = d ? d.getTime() : null; }
+    const viejaDias = tsC ? Math.floor((Date.now() - tsC) / 864e5) : null;
+    $('dropSubArribo').textContent = BASE_COMP_META ? `Cargada ${BASE_COMP_META.fecha} · suma ${BASE_COMP_META.suma} autos (${BASE_COMP_META.propias} unidades propias / demo)${viejaDias !== null && viejaDias >= 2 ? ` · ⚠️ tiene ${viejaDias} días: esos autos muestran datos viejos (averías, alistaje…), subila de nuevo` : ''}` : 'Suma al historial y a la ficha los autos que no trae la base por pedido';
+    $('dropSubArribo').style.color = viejaDias !== null && viejaDias >= 2 ? 'var(--red)' : '';
   }
   function compAplicar(rowsComp, meta, subir){
     BASE_COMP = rowsComp; BASE_COMP_META = meta;
@@ -11671,7 +11738,7 @@
     const ya = new Set(main.map(chasisDe).filter(Boolean));
     const comp = rows.filter(r => { const c = chasisDe(r); return c && !ya.has(c); });
     const propias = comp.filter(esUnidadPropia).length;
-    compAplicar(comp, {filename, fecha: new Date().toLocaleString('es-AR'), registros: rows.length, suma: comp.length, propias}, true);
+    compAplicar(comp, {filename, fecha: new Date().toLocaleString('es-AR'), ts: Date.now(), registros: rows.length, suma: comp.length, propias}, true);
     setEstado(`Base por arribo: se suman ${comp.length} autos (${propias} unidades propias / demo)`, 'var(--green)');
   }
   function handleFileArribo(file){
@@ -11842,6 +11909,7 @@
       return true;
     });
     CURRENT_META = meta;
+    try { applyAlistManual(); } catch(e){ console.error('applyAlistManual', e); }
 
     $('emptyState').style.display = 'none';
     $('dashboard').style.display = 'block';
@@ -13432,6 +13500,7 @@
           OBSERVATIONS = new Map();
           data.observations.forEach(o => OBSERVATIONS.set(obsKey(o.interno, o.seccion), o));
           try{ localStorage.setItem(OBS_CACHE_KEY, JSON.stringify(data.observations)); }catch(e){ /* ignore */ }
+          try { applyAlistManual(); if ($('tabAlistajeGest') && $('tabAlistajeGest').classList.contains('active')) renderAlistajeGest(); } catch(e){ console.error(e); }
         }
       }, 'sync: observations');
 
@@ -13564,6 +13633,7 @@
         const arr = JSON.parse(obsRaw);
         OBSERVATIONS = new Map();
         arr.forEach(o => OBSERVATIONS.set(obsKey(o.interno, o.seccion), o));
+        try { applyAlistManual(); } catch(e){}
         renderPatentadosSection();
         renderAveriasSection();
         renderFueraDQSection();
