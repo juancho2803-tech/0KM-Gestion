@@ -9109,8 +9109,23 @@
       return !!(rec && (rec.estadoAveria || '').toString().trim() === AV_PARCIAL);
     } catch(e){ return false; }
   }
+  // "Reparada (total)" marcada en la app cierra la avería aunque la base todavía diga SI
+  // (la base puede venir atrasada, p. ej. la base por arribo). Si la base después informa una
+  // avería con fecha POSTERIOR a esa marca, es una avería nueva y vuelve a figurar abierta.
+  function averiaCerradaApp(row){
+    try {
+      const i = (row['Interno'] || '').toString().trim();
+      const rec = i ? OBSERVATIONS.get(obsKey(i, 'averias')) : null;
+      if (!rec || (rec.estadoAveria || '').toString().trim() !== 'Reparada') return false;
+      const marca = parseDateFlexible((rec.fechaActualizacion || '').toString().split(' ')[0]) || parseDateFlexible(rec.fechaSolucion) || new Date();
+      const fAv = parseDateFlexible(row['Fecha Averia']);
+      if (!fAv) return true;
+      const d0 = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      return d0(marca) >= d0(fAv);
+    } catch(e){ return false; }
+  }
   function hasAveria(row){
-    return (row['Averia?'] || '').toString().trim().toUpperCase() === 'SI' || averiaParcial(row);
+    return ((row['Averia?'] || '').toString().trim().toUpperCase() === 'SI' && !averiaCerradaApp(row)) || averiaParcial(row);
   }
 
   // A diferencia de hasAveria() (que solo indica si HOY tiene una avería abierta —
