@@ -15088,7 +15088,9 @@
           }
           const es = AG_ESTADOS[t.estado] || {label:t.estado || 'Nota', icon:'📝'};
           const rMarca = ints.length ? agRowIndex().get(ints[0]) : null;
-          const fuera = !todasMarcas && rMarca && !agMarcaOk(rMarca);
+          // Con un filtro activo, los turnos cuyo interno no está en la base también se atenúan
+          // (sin la base no se sabe la marca, invitado ni usado → no pueden pasar el filtro)
+          const fuera = !todasMarcas && ints.length && (!rMarca || !agMarcaOk(rMarca));
           // Notas que son solo "TC" / "LV" (en cualquier combinación) no se resaltan
           const notaTrivial = /^\s*(TC|LV)(\s*[-\/\s]\s*(TC|LV))*\s*$/i.test(t.nota || '');
           const conNota = t.nota && t.estado !== 'bloqueado' && !notaTrivial;
