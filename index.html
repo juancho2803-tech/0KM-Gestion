@@ -10184,9 +10184,9 @@
       ['plazoEntrega', 'dh', 'Los días que tiene Entregas para entregar el auto. Define el plazo con el que se decide si un auto se entregó fuera de plazo.', 'El plazo de patentamiento (gestoría interna + externa) o el día en que el auto debía estar alistado (arribo/venta + objetivo de alistaje), lo que ocurra último. Si el alistaje se atrasa, NO corre el plazo: suma demora', 'Fecha del turno de entrega (Audi: Fecha Entrega Unidad)']]],
     ['🔧 Circuito físico', [
       ['arribo', 'dh', 'Si el auto ya estaba en la concesionaria al facturar (0 = arribado antes o el día de la factura cumple).', 'Fecha de venta', 'Fecha Arribo Unidad'],
-      ['alistaje', 'dh', 'Alistaje: 1 día desde la venta si el auto ya estaba arribado; si arribó después de la venta, 1 día desde el arribo.', 'Fecha de venta o arribo, lo último', 'Fecha Alistaje'],
-      ['averia', 'dh', 'Tiempo para cerrar una avería (solo autos con avería).', 'Fecha de venta', 'Fecha Cierre Avería'],
-      ['accesorios', 'dh', 'Accesorios de punta a punta (envío, instalación y regreso): una sola demora.', 'Fecha de venta, arribo o alistaje, lo último (Ford con avería: también el cierre)', 'Fecha Regreso de Accesorios']]],
+      ['alistaje', 'dh', 'Alistaje: 1 día desde la venta si el auto ya estaba arribado; si arribó después de la venta, 1 día desde el arribo. Alistado antes de la facturación = 0 días (cumple). Si se marcó "✅ Alistado" en la app porque no se grabó en Circuito, se usa esa fecha hasta que la base traiga la real.', 'Fecha de venta o arribo, lo último', 'Fecha Alistaje'],
+      ['averia', 'dh', 'Tiempo para cerrar una avería (solo autos con avería). La avería cargada el día de la entrega o después no cuenta (se muestra aparte, sin sumar demora). "Reparada (total)" marcada en la app la cierra aunque la base siga en SI.', 'Fecha de venta', 'Fecha Cierre Avería'],
+      ['accesorios', 'dh', 'Accesorios de punta a punta (envío, instalación y regreso): una sola demora. No cuentan los accesorios mandados después de la entrega (aviso de entrega o turno ya cumplido).', 'Fecha de venta, arribo o alistaje, lo último (Ford con avería: también el cierre)', 'Fecha Regreso de Accesorios']]],
     ['📄 Circuito documental', [
       ['pagofab', 'dh', 'Si el auto estaba pagado a fábrica al facturar (0 = tiene que estar pago al facturar).', 'Fecha de venta', 'Fecha Pago Fab'],
       ['certificado', 'días corridos', 'Cuánto tarda en llegar el certificado una vez pagado a fábrica.', 'Fecha Pago Fab', 'Fecha Arribo Certificado'],
@@ -10534,7 +10534,18 @@
           ENT_OBJ_INFO.map(([g, filas]) => `<tr><td colspan="5" style="font-weight:700; background:var(--surface-2);">${g}</td></tr>` + filas.map(([k, u, mide, desde, hasta]) =>
             `<tr><td style="white-space:nowrap;"><b>${escapeHtml(ENT_OBJ_LABELS[k].replace(/ \(.*\)$/, ''))}</b></td><td style="text-align:center; white-space:nowrap;"><input type="number" min="0" step="1" data-k="${k}"> <span class="hint">${u}</span></td>
               <td style="font-size:12px;">${escapeHtml(mide)}</td><td style="font-size:12px;">${escapeHtml(desde)}</td><td style="font-size:12px;">${escapeHtml(hasta)}</td></tr>`).join('')).join('') +
-          `</tbody></table></div><div id="entObjNote" style="font-size:11px; color:var(--text-faint); margin-top:6px;"></div></details>`;
+          `</tbody></table></div>
+          <div style="margin-top:10px; font-size:12px; line-height:1.55;"><b>📌 Reglas generales</b> (no tienen un valor editable)
+            <ul style="margin:4px 0 0 18px; padding:0;">
+              <li><b>Qué autos se miden:</b> solo entregados, con chasis válido (17 caracteres) y marca VW / Ford / Chevrolet / Audi. La entrega es el turno de entrega (Audi: Fecha Entrega Unidad).</li>
+              <li><b>Quedan afuera:</b> unidades propias / demo (sin venta), entregas gestionadas por el vendedor (sin turno) y entregas sin turno cargado.</li>
+              <li><b>Después de la entrega:</b> las fechas de fin se aceptan hasta 3 días después de la entrega; lo posterior no se mide.</li>
+              <li><b>Bloqueo de saldo / pago:</b> objetivo 0 — desde que se marcó el bloqueo o desde que el resto del auto quedó listo (lo último) hasta la liberación (sin fecha de liberación: se toma el turno).</li>
+              <li><b>Patentamiento por cliente:</b> cuando patenta el cliente se mide con el plazo de gestoría externa según la zona (desde Fecha Gestoría); si no hay fecha de gestoría, el patentamiento completo desde la facturación con gestoría interna + externa.</li>
+              <li><b>Sin fecha de gestoría interna:</b> se mide el patentamiento completo (desde la facturación, el certificado o el crédito, lo último) con el plazo interna + externa.</li>
+              <li><b>Días hábiles:</b> sin sábados, domingos ni feriados; el certificado se mide en días corridos.</li>
+            </ul></div>
+          <div id="entObjNote" style="font-size:11px; color:var(--text-faint); margin-top:6px;"></div></details>`;
         $('entObjDet').addEventListener('toggle', e => { const o = e.target.open; try { localStorage.setItem('entObjAbierto', o ? '1' : '0'); } catch(_){}
           const h = e.target.querySelector('summary .hint'); if (h) h.textContent = '— qué mide cada uno y con qué regla · clic para ' + (o ? 'ocultar' : 'ver / editar'); });
         box.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => {
