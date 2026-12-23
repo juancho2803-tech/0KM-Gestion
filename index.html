@@ -15879,6 +15879,7 @@
             : `<div style="white-space:pre-wrap; font-size:13px;">${escapeHtml(txt)}</div>`}
         </div>`;
       })()}
+      ${fiEncBox(r)}
       ${an.length ? `<div class="an-sub" style="margin-top:12px;">⚠️ Qué surge en el proceso</div><ul class="fi-an">${an.map(([lv, t]) => `<li style="color:${col[lv]}">${ico[lv]} ${escapeHtml(t)}</li>`).join('')}</ul>`
         : '<div class="ag-info ok" style="margin-top:12px;">✅ No se detectan anomalías en el circuito</div>'}
       ${analisis ? `<div style="margin-top:10px;">${analisis}</div>` : ''}
@@ -15888,6 +15889,48 @@
         <tbody>${tl || '<tr><td colspan="4" class="table-empty">Sin fechas cargadas</td></tr>'}</tbody></table></div>
       ${agenda.length ? `<div class="an-sub" style="margin-top:12px;">📅 Agenda de turnos</div><ul class="fi-an">${agenda.map(t => `<li>${entFmt(agFromKey(t.fecha))} ${escapeHtml(t.hora)} · ${escapeHtml(t.entregador)} · ${(AG_ESTADOS[t.estado] || {label:t.estado}).label}${t.nota ? ' · ' + escapeHtml(t.nota) : ''} <span class="hint">(${escapeHtml(t.usuario || '')})</span></li>`).join('')}</ul>` : ''}
       ${obs.length ? `<div class="an-sub" style="margin-top:12px;">📝 Observaciones cargadas en la app</div><ul class="fi-an">${obs.join('')}</ul>` : ''}`;
+  }
+
+  // ---- Encuesta de ventas (Tablero CX, vía Apps Script) ----
+  const FI_ENC = new Map(); // interno|operación → {t, d}
+  const fiEncKey = r => fiTxt(r, 'Interno') + '|' + fiTxt(r, 'Nro. Operacion');
+  function fiEncBox(r){
+    if (!fiTxt(r, 'Nro. Operacion') && !fiTxt(r, 'Fecha Venta')) return ''; // sin venta no hay encuesta
+    const g = FI_ENC.get(fiEncKey(r)), fresca = g && Date.now() - g.t < 10 * 60 * 1000;
+    if (!fresca) setTimeout(() => fiEncPedir(r), 0);
+    return `<div id="fiEnc" data-k="${escapeHtml(fiEncKey(r))}">${fresca ? fiEncHtml(g.d) : fiEncMarco('<span class="hint">Buscando la encuesta…</span>')}</div>`;
+  }
+  const fiEncMarco = (cont, c) => `<div style="margin-top:12px; border:1px solid ${c || 'var(--border)'}; border-radius:10px; padding:10px 12px; background:var(--surface-2);"><div class="an-sub" style="margin:0 0 6px;">⭐ Encuesta de ventas</div>${cont}</div>`;
+  function fiEncHtml(d){
+    const e = d && d.encuesta;
+    if (!e) return fiEncMarco('<span class="hint">Sin encuesta registrada en el Tablero CX para esta operación.</span>');
+    const est = (e.estado || '').toString().trim(), comp = est.toUpperCase() === 'COMPLETADA';
+    const n = parseInt(e.csat, 10), hay = n >= 1 && n <= 5;
+    const c = !comp || !hay ? 'var(--border)' : n === 5 ? 'var(--green)' : n === 4 ? 'var(--amber)' : 'var(--red)';
+    const fecha = v => { const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return x ? `${x[3]}/${x[2]}/${x[1]}` : ''; };
+    const f = fecha(e.fechaEncuestaStr) || fecha(e.fechaCargaStr);
+    const cab = comp
+      ? `<b>✅ Respondió</b>${hay ? ` · <b style="color:${c}; font-size:16px;">${'★'.repeat(n)}${'☆'.repeat(5 - n)} ${n}/5</b>` : ' · <span class="hint">sin puntaje cargado</span>'}${(e.recomienda || '').toString().trim() !== '' ? ` · Recomienda: <b>${escapeHtml(e.recomienda)}/10</b>` : ''}`
+      : `<b>⬜ No respondió</b> · ${escapeHtml(est || 'sin estado')}`;
+    const mot = (e.motivos || []).map(m => `<li><b>${escapeHtml([m.tipologia, m.subtipologia].filter(Boolean).join(' › '))}</b>${m.estadoResolucion ? ` · ${escapeHtml(m.estadoResolucion)}` : ''}${m.descResolucion ? `<div class="hint" style="white-space:pre-wrap;">${escapeHtml(m.descResolucion)}</div>` : ''}</li>`).join('');
+    return fiEncMarco(`<div>${cab}</div>
+      ${f || e.analista ? `<div class="hint" style="margin-top:3px;">${escapeHtml([f && 'Encuesta del ' + f, e.analista && 'cargó ' + e.analista].filter(Boolean).join(' · '))}</div>` : ''}
+      ${(e.comentario || '').toString().trim() ? `<div style="margin-top:6px; white-space:pre-wrap; font-size:13px;">💬 ${escapeHtml(e.comentario)}</div>` : ''}
+      ${mot ? `<div style="margin-top:6px;"><span class="hint">Motivos del reclamo:</span><ul class="fi-an">${mot}</ul></div>` : ''}`, c);
+  }
+  function fiEncPedir(r){
+    const k = fiEncKey(r);
+    // Solo se escribe si la ficha abierta sigue siendo la de este auto
+    const poner = html => { const b = $('fiEnc'); if (b && b.dataset.k === k) b.innerHTML = html; };
+    if (!obsConfigured() || !currentToken()){ poner(fiEncMarco('<span class="hint">Iniciá sesión para ver la encuesta.</span>')); return; }
+    jsonpGet({action:'encuesta', token: currentToken(), op: fiTxt(r, 'Nro. Operacion'), chasis: fiTxt(r, 'Chasis'), interno: fiTxt(r, 'Interno')}, 90000).then(pl => {
+      handleAuthResult(pl);
+      if (!pl || !pl.ok) throw new Error(pl && pl.error || 'sin respuesta');
+      // Un servidor sin actualizar responde ok pero sin este dato: no es "sin encuesta"
+      if (!pl.data || !('encuesta' in pl.data)) throw new Error('falta publicar el Code.gs v39');
+      FI_ENC.set(k, {t: Date.now(), d: pl.data});
+      poner(fiEncHtml(pl.data));
+    }).catch(err => poner(fiEncMarco(`<span class="hint">No se pudo consultar la encuesta: ${escapeHtml(err && err.message || '')}</span>`)));
   }
 
   function fiAbrir(q){
