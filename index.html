@@ -1538,6 +1538,7 @@
                 <th>Cliente</th>
                 <th>Última ubicación</th>
                 <th>Grupo Localidad</th>
+                <th title="¿Llegó el certificado de fábrica?">Certificado</th>
                 <th>Fecha avería</th>
                 <th title="Fecha del turno de alistaje">Turno alistaje</th><th title="Fecha en que se terminó el alistaje">Fin alistaje</th>
                 <th>Días en el estado</th>
@@ -4769,6 +4770,9 @@
   // ---------- Ventas ----------
   function ventaArribado(row){ return (row['Fecha Arribo Unidad'] || '').toString().trim() !== ''; }
   function ventaPagadoFab(row){ return (row['Fecha Pago Fab'] || '').toString().trim() !== ''; }
+  // Celda "Certificado SI / NO" (con la fecha de arribo en el tooltip)
+  const certCell = r => { const f = (r['Fecha Arribo Certificado'] || '').toString().trim();
+    return f ? `<span class="badge-entrega ok" title="Arribo del certificado: ${escapeHtml(formatDateDisplay(f))}">📄 SI</span>` : '<span class="badge-entrega bad" title="Sin fecha de arribo del certificado">NO</span>'; };
   function ventaCertificado(row){ return (row['Fecha Arribo Certificado'] || '').toString().trim() !== ''; }
   function ventaAlistado(row){ return isAlistado(row); }
   function ventaSinAveria(row){ return !hasAveria(row); }
@@ -5036,6 +5040,7 @@
         'Estado comercial': STK_EST_LBL[x.est].replace(/^\S+\s/, ''), 'Cliente': stkTxt(r, 'Cliente'), 'Canal': stkTxt(r, 'Canal'), 'Ubicacion': stkTxt(r, 'Ubicacion'),
         'Arribo': x.fArr ? entFmt(x.fArr) : '', 'Esperando desde': x.desde ? entFmt(x.desde) : '', 'Dias habiles esperando': x.espera, 'Objetivo vencido': x.vencido ? 'SI' : '',
         'Turno alistaje': x.tAl ? entFmt(x.tAl) : '',
+        'Certificado': stkTxt(r, 'Fecha Arribo Certificado') ? 'SI' : 'NO',
         'Averia abierta': x.averia ? 'SI' : '', 'Accesorios a colocar': x.acc ? 'SI' : '', 'Usado en la operacion': x.usado ? 'SI' : ''
       }));
       if (!data.length) return;
@@ -5177,7 +5182,7 @@
     const filtros = [ALG.card && ALG_CARDS.find(c => c.k === ALG.card).t, ALG.cell && ((ALG.cell.e ? STK_EST_LBL[ALG.cell.e] : 'Todos los estados') + ' · ' + (ALG.cell.m ? lblM(ALG.cell.m) : 'todas las marcas')), ALG.ubic && '📍 ' + ALG.ubic].filter(Boolean);
     $('algHint').textContent = `${rows.length} autos${filtros.length ? ' · ' + filtros.join(' + ') : ''} · ordenados por prioridad: patentados → facturados → reservados → stock; dentro de cada uno, primero los de turno de alistaje hoy o vencido y después los que más esperan`;
     const chip = (t, c) => `<span class="stk-chip" style="border-color:${c}; color:${c};">${t}</span>`;
-    $('algTabla').innerHTML = `<thead><tr><th>Prioridad</th><th>Interno</th><th>Marca</th><th>Modelo · color</th><th>Estado</th><th style="text-align:right;">Esperando</th><th>Ubicación</th><th>Turno alistaje</th><th>Avería · accesorios · usado</th>${puedeMarcarAlist() ? '<th title="El alistaje se hizo pero no figura en Circuito Integral">Ya alistado</th>' : ''}</tr></thead><tbody>` +
+    $('algTabla').innerHTML = `<thead><tr><th>Prioridad</th><th>Interno</th><th>Marca</th><th>Modelo · color</th><th>Estado</th><th style="text-align:right;">Esperando</th><th>Ubicación</th><th>Turno alistaje</th><th title="¿Llegó el certificado de fábrica?">Certificado</th><th>Avería · accesorios · usado</th>${puedeMarcarAlist() ? '<th title="El alistaje se hizo pero no figura en Circuito Integral">Ya alistado</th>' : ''}</tr></thead><tbody>` +
       (rows.length ? rows.slice(0, 600).map(([r, x]) => {
         const p = ALG_PRIO[x.prio];
         return `<tr data-i="${escapeHtml(stkTxt(r, 'Interno'))}" style="cursor:pointer;"><td><span class="stk-chip" style="border-color:${p.c}; color:${p.c}; font-weight:700;">${p.t}</span></td>
@@ -5186,8 +5191,9 @@
           <td style="text-align:right; font-weight:700; color:${x.vencido ? 'var(--red)' : (x.espera > 5 ? 'var(--amber)' : 'var(--text)')};">${x.espera} dh${x.vencido ? '<div style="font-size:10.5px;">vencido</div>' : ''}</td>
           <td>${escapeHtml(stkTxt(r, 'Ubicacion') || '—')}</td>
           <td>${x.tAl ? (x.tAl.getTime() === algHoy().getTime() ? `<b style="color:var(--blue);">HOY</b><div class="hint">debe terminarse hoy</div>` : x.tAl < algHoy() ? `<b style="color:var(--red);">${entFmt(x.tAl)}</b><div style="font-size:10.5px; color:var(--red);">vencido</div>` : entFmt(x.tAl)) : '<span class="hint">sin turno</span>'}</td>
+          <td>${certCell(r)}</td>
           <td>${[x.averia && chip('⚠️ avería', 'var(--red)'), x.acc && chip('🎒 accesorios', 'var(--orange)'), x.usado && chip('🚗 recibe usado', 'var(--amber)')].filter(Boolean).join('') || '<span class="hint">—</span>'}</td>${puedeMarcarAlist() ? `<td><button type="button" class="page-btn alg-marcar" data-i="${escapeHtml(stkTxt(r, 'Interno'))}" style="font-size:11.5px; white-space:nowrap;" title="Marcar como alistado: se hizo pero no se grabó en Circuito Integral">✅ Alistado</button></td>` : ''}</tr>`; }).join('')
-      : '<tr><td colspan="10" class="table-empty">Nada pendiente de alistar con estos filtros 🎉</td></tr>') + '</tbody>';
+      : '<tr><td colspan="11" class="table-empty">Nada pendiente de alistar con estos filtros 🎉</td></tr>') + '</tbody>';
     algRenderManual();
   }
   function algRenderManual(){
@@ -13202,7 +13208,7 @@
     const tbody = $('averiasTableBody');
 
     if (!shown.length){
-      tbody.innerHTML = `<tr><td colspan="15" class="table-empty">No hay averías para este filtro</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="16" class="table-empty">No hay averías para este filtro</td></tr>`;
     } else {
       tbody.innerHTML = shown.map(r => {
         const p = prioridadDeRow(r);
@@ -13231,6 +13237,7 @@
           <td>${escapeHtml(r['Cliente'])}</td>
           <td>${escapeHtml((r['Ubicacion'] || '').toString().trim() || '—')}</td>
           <td>${escapeHtml((r['Grupo Localidad'] || r['Localidad'] || '').toString().trim() || '—')}</td>
+          <td>${certCell(r)}</td>
           <td class="col-fecha">${formatDateDisplay(r['Fecha Averia'])}</td>
           <td class="col-fecha">${alTurnoFmt(r)}</td><td class="col-fecha">${alFinFmt(r)}</td>
           <td class="col-fecha">${diasEstado === null ? '—' : `${diasEstado}d (${estadoActualLabel})`}</td>
