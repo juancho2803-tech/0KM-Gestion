@@ -15725,8 +15725,14 @@
   }
 
   // Anomalías del circuito (lo que "surge" en el proceso)
+  // Unidad no paga: la compra Maipú (Propio / Plan Propio) y no tiene Fecha Pago Fab.
+  // Plan de ahorro, venta directa y cliente externo no llevan pago de Maipú a fábrica: ahí no se avisa.
+  function unidadNoPaga(r){
+    return ['PROPIO', 'PLAN PROPIO'].includes(fiTxt(r, 'Tipo Compra Stock').toUpperCase()) && !ventaPagadoFab(r);
+  }
   function fiAnomalias(r){
     const a = [];
+    if (unidadNoPaga(r)) a.push(['bad', 'Unidad no paga: sin fecha de pago a fábrica']);
     const fv = fiD(r, 'Fecha Venta'), fp = fiD(r, 'Fecha Patentamiento'), fa = fiD(r, 'Fecha Arribo Unidad');
     const fe = fiD(r, 'Fecha Entrega Unidad'), ft = fiD(r, 'Fecha Turno Entrega'), fal = fiD(r, 'Fecha Alistaje');
     const entregado = isEntregado(r);
@@ -15844,6 +15850,7 @@
         <span class="hint">${escapeHtml(fiTxt(r, 'Color'))} · VIN ${escapeHtml(fiTxt(r, 'Chasis'))}</span>
       </div>
       <div style="margin:8px 0 10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${estado}
+        ${unidadNoPaga(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(255,92,77,.14); color:var(--red); border:1px solid var(--red);" title="Compra de Maipú sin Fecha Pago Fab en la base">💰 Unidad no paga</span>` : ''}
         ${esUnidadPropia(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(245,158,11,.16); color:#f59e0b; border:1px solid rgba(245,158,11,.45);" title="Compra propia patentada a nombre de Maipú, sin venta a cliente: no cuenta como pendiente de entrega">🚗 Unidad propia / demo</span>` : ''}
         ${r.__comp ? `<span class="hint" style="padding:3px 10px; border-radius:14px; border:1px dashed var(--border); font-size:12px;" title="Este auto no viene en la base diaria (por fecha de pedido); sale de la base por fecha de arribo">🚛 de la base por arribo</span>` : ''}
         ${entregaVendedor(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(56,189,248,.16); color:#38bdf8; border:1px solid rgba(56,189,248,.45);">🧑‍💼 Entrega gestionada por vendedor</span>` : ''}
@@ -15852,7 +15859,7 @@
           : `<span class="hint" style="padding:3px 10px; border-radius:14px; border:1px solid var(--border); font-size:12px;">Sin invitado</span>`}</div>
       <div class="fi-datos">
         ${dato('Cliente', fiTxt(r, 'Cliente'))}${dato('Nro. operación', fiTxt(r, 'Nro. Operacion'))}${dato('Dominio', fiTxt(r, 'Dominio'))}${dato('Canal', fiTxt(r, 'Canal'))}
-        ${dato('Tipo compra', fiTxt(r, 'Tipo Compra Stock'))}${dato('Invitado', fiTxt(r, 'Invitado'))}${dato('Patenta', fiTxt(r, 'Patenta?'))}
+        ${dato('Tipo compra', fiTxt(r, 'Tipo Compra Stock'))}${unidadNoPaga(r) ? '<div><span class="hint">Pago a fábrica</span><br><b style="color:var(--red);">NO PAGA</b></div>' : dato('Pago a fábrica', ventaPagadoFab(r) ? formatDateDisplay(r['Fecha Pago Fab']) : '')}${dato('Invitado', fiTxt(r, 'Invitado'))}${dato('Patenta', fiTxt(r, 'Patenta?'))}
         ${dato('Crédito', fiTxt(r, 'Credito?') && (fiTxt(r, 'Credito?') + (fiTxt(r, 'Estado del Credito') ? ' · ' + fiTxt(r, 'Estado del Credito') : '')))}
         ${dato('Ubicación actual', fiTxt(r, 'Ubicacion'))}${dato('Localidad', [fiTxt(r, 'Localidad'), fiTxt(r, 'Provincia')].filter(Boolean).join(', '))}
         ${dato('Teléfono', fiTxt(r, 'Tel Celular') || fiTxt(r, 'Tel Particular'))}
