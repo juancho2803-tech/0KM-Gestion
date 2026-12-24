@@ -16176,7 +16176,7 @@
 
 
   // ---------- Entregas › Reservados (para prospectar accesorios) ----------
-  const RES = {exBrand: new Set(), acc: 'todos', arr: 'todos', q: '', ready: false, sortK: 'fres', sortDir: -1};
+  const RES = {exBrand: new Set(), acc: 'todos', arr: 'todos', cred: false, usado: false, q: '', ready: false, sortK: 'fres', sortDir: -1};
   function resRows(){
     return ALL_ROWS.filter(r => categorize(r) === 'Reservado' && !isEntregado(r));
   }
@@ -16185,7 +16185,17 @@
     const fres = parseDateFlexible(r['Fecha Reserva']), farr = parseDateFlexible(r['Fecha Arribo Unidad']);
     return {r, interno: t('Interno'), marca: t('Marca').toUpperCase(), modelo: t('Modelo'), cat: t('Catalogo'), color: t('Color'), cliente: t('Cliente'),
       vendedor: t('Vendedor'), canal: t('Canal'), ubic: t('Ubicacion'), fres, farr, dias: fres ? diasDesdeFecha(r['Fecha Reserva']) : null,
-      acc: tieneAccesorios(r), accEnv: accesoriosEnviados(r), alist: isAlistado(r)};
+      acc: tieneAccesorios(r), accEnv: accesoriosEnviados(r), alist: isAlistado(r), usado: esUsado(r), ...resCredito(r)};
+  }
+  // Crédito del reservado: liquidado = estado "Liquidado" o, si el estado viene vacío, con fecha de liquidación.
+  // "Observado" con fecha vieja de liquidación NO cuenta como liquidado.
+  function resCredito(r){
+    const t = c => (r[c] || '').toString().trim();
+    const est = t('Estado del Credito'), f = t('Fecha Liquidacion Credito');
+    const liq = est ? est.toUpperCase() === 'LIQUIDADO' : !!f;
+    const tiene = t('Credito?').toUpperCase() === 'SI' || liq;
+    return {cred: tiene, credLiq: tiene && liq, credEst: est, credF: liq && f ? formatDateDisplay(f) : '',
+      credOrd: !tiene ? '0' : liq ? '2' : '1' + est, usadoOrd: esUsado(r) ? '1' : '0'};
   }
   function resInit(){
     if (RES.ready) return; RES.ready = true;
@@ -16195,7 +16205,8 @@
     $('rsvKpis').addEventListener('click', e => {
       const c = e.target.closest('.rsv-card'); if (!c) return;
       const k = c.dataset.k;
-      if (k === 'todos'){ RES.acc = 'todos'; RES.arr = 'todos'; }
+      if (k === 'todos'){ RES.acc = 'todos'; RES.arr = 'todos'; RES.cred = RES.usado = false; }
+      else if (k === 'cred' || k === 'usado') RES[k] = !RES[k];
       else if (k === 'sin' || k === 'con') RES.acc = RES.acc === k ? 'todos' : k;
       else RES.arr = RES.arr === k ? 'todos' : k;
       $('rsvAccSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.v === RES.acc));
@@ -16204,13 +16215,14 @@
     $('rsvBuscar').addEventListener('input', e => { RES.q = e.target.value.trim().toUpperCase(); renderReservados(); });
     $('rsvTable').addEventListener('click', e => {
       const l = e.target.closest('.pat-fi-link'); if (l && typeof fiAbrir === 'function'){ fiAbrir(l.dataset.interno); return; }
-      const th = e.target.closest('th[data-k]'); if (th){ const k = th.dataset.k; if (RES.sortK === k) RES.sortDir *= -1; else { RES.sortK = k; RES.sortDir = k === 'fres' || k === 'dias' ? -1 : 1; } renderReservados(); }
+      const th = e.target.closest('th[data-k]'); if (th){ const k = th.dataset.k; if (RES.sortK === k) RES.sortDir *= -1; else { RES.sortK = k; RES.sortDir = ['fres','dias','credOrd','usadoOrd'].includes(k) ? -1 : 1; } renderReservados(); }
     });
     $('rsvXlsx').addEventListener('click', () => {
       const rows = resFiltrados();
       if (!rows.length){ showToast('No hay reservados con estos filtros'); return; }
       const data = rows.map(x => ({'Interno': x.interno, 'VIN': (x.r['Chasis'] || '').toString().trim(), 'Marca': PATENTADOS_BRAND_LABELS[x.marca] || x.marca, 'Modelo': x.modelo, 'Catalogo': x.cat, 'Color': x.color,
-        'Cliente': x.cliente, 'Vendedor': x.vendedor, 'Unidad de negocio': x.canal, 'Fecha Reserva': entFmt(x.fres), 'Dias desde la reserva': x.dias === null ? '' : x.dias,
+        'Cliente': x.cliente, 'Vendedor': x.vendedor, 'Unidad de negocio': x.canal,
+        'Credito': x.cred ? 'SI' : 'NO', 'Credito liquidado': x.cred ? (x.credLiq ? 'SI' : 'NO') : '', 'Estado del credito': x.credEst, 'Fecha liquidacion': x.credF, 'Usado': x.usado ? 'SI' : 'NO', 'Fecha Reserva': entFmt(x.fres), 'Dias desde la reserva': x.dias === null ? '' : x.dias,
         'Arribo': x.farr ? entFmt(x.farr) : 'Sin arribar', 'Ubicacion': x.ubic, 'Alistado': x.alist ? 'SI' : 'NO', 'Turno alistaje': (x.r['Fecha Turno Alistaje'] || '').toString().trim() ? formatDateDisplay(x.r['Fecha Turno Alistaje']) : '', 'Fin alistaje': (x.r['Fecha Alistaje'] || '').toString().trim() ? formatDateDisplay(x.r['Fecha Alistaje']) : '',
         'Accesorios': x.acc ? (x.accEnv ? 'SI (enviado)' : 'SI') : 'NO'}));
       const ws = XLSX.utils.json_to_sheet(data);
@@ -16226,6 +16238,8 @@
       if (RES.acc === 'con' && !x.acc) return false;
       if (RES.arr === 'si' && !x.farr) return false;
       if (RES.arr === 'no' && x.farr) return false;
+      if (RES.cred && !x.credLiq) return false;
+      if (RES.usado && !x.usado) return false;
       if (RES.q){ const txt = [x.interno, x.cliente, x.modelo, x.cat, x.vendedor, (x.r['Chasis'] || '').toString(), (x.r['Nro. Operacion'] || '').toString()].join(' ').toUpperCase();
         if (!RES.q.split(/\s+/).filter(Boolean).every(w => txt.includes(w))) return false; }
       return true;
@@ -16242,29 +16256,33 @@
     const base = todos.filter(x => !RES.exBrand.has(x.marca));
     const sinAcc = base.filter(x => !x.acc).length, conAcc = base.length - sinAcc;
     const arr = base.filter(x => x.farr).length;
-    const on = k => k === 'todos' ? (RES.acc === 'todos' && RES.arr === 'todos') : k === 'sin' ? RES.acc === 'sin' : k === 'con' ? RES.acc === 'con' : RES.arr === k;
+    const on = k => k === 'todos' ? (RES.acc === 'todos' && RES.arr === 'todos' && !RES.cred && !RES.usado) : k === 'cred' || k === 'usado' ? RES[k] : k === 'sin' ? RES.acc === 'sin' : k === 'con' ? RES.acc === 'con' : RES.arr === k;
     const card = (k, t, v, sub, c) => `<div class="pat-brand-card rsv-card ${on(k) ? 'active' : ''}" data-k="${k}" style="cursor:pointer; ${on(k) ? `box-shadow:0 0 0 2px ${c} inset; border-color:${c};` : ''}" title="Clic para filtrar la tabla"><div class="brand-name">${t}</div><div class="brand-count" style="color:${c}">${v.toLocaleString('es-AR')}</div><div class="brand-breakdown">${sub}</div></div>`;
     $('rsvKpis').innerHTML =
       card('todos', '📝 Reservados', base.length, 'con reserva y todavía sin facturar · clic para ver todos', 'var(--blue)') +
       card('sin', '🎯 Sin accesorios', sinAcc, 'oportunidad para prospectar', 'var(--amber)') +
       card('con', '🎒 Con accesorios', conAcc, 'ya tienen accesorios cargados', 'var(--green)') +
       card('si', '🚛 Ya arribados', arr, 'ya están en la concesionaria', 'var(--text)') +
-      card('no', '⏳ Sin arribar', base.length - arr, 'todavía no llegaron', 'var(--text-dim)');
+      card('no', '⏳ Sin arribar', base.length - arr, 'todavía no llegaron', 'var(--text-dim)') +
+      card('cred', '💳 Crédito liquidado', base.filter(x => x.credLiq).length, `de ${base.filter(x => x.cred).length} con crédito`, 'var(--green)') +
+      card('usado', '🚗 Con usado', base.filter(x => x.usado).length, 'entregan un usado en la operación', 'var(--amber)');
     let rows = resFiltrados();
     const k = RES.sortK, dir = RES.sortDir;
     const val = x => k === 'fres' ? (x.fres ? x.fres.getTime() : 0) : k === 'dias' ? (x.dias === null ? -1 : x.dias) : k === 'farr' ? (x.farr ? x.farr.getTime() : 0) : (x[k] || '').toString();
     rows.sort((a, b) => { const va = val(a), vb = val(b); return (va > vb ? 1 : va < vb ? -1 : 0) * dir; });
     const th = (key, t) => `<th data-k="${key}" style="cursor:pointer; white-space:nowrap;">${t}${RES.sortK === key ? (RES.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-    let h = `<thead><tr>${th('interno','Interno')}${th('marca','Marca')}${th('cat','Modelo / catálogo')}${th('color','Color')}${th('cliente','Cliente')}${th('vendedor','Vendedor')}${th('fres','Fecha reserva')}${th('dias','Días')}${th('farr','Arribo')}${th('ubic','Ubicación')}<th>Turno alistaje</th><th>Fin alistaje</th><th>Accesorios</th></tr></thead><tbody>`;
+    let h = `<thead><tr>${th('interno','Interno')}${th('marca','Marca')}${th('cat','Modelo / catálogo')}${th('cliente','Cliente')}${th('credOrd','Crédito')}${th('usadoOrd','Usado')}${th('color','Color')}${th('vendedor','Vendedor')}${th('fres','Fecha reserva')}${th('dias','Días')}${th('farr','Arribo')}${th('ubic','Ubicación')}<th>Turno alistaje</th><th>Fin alistaje</th><th>Accesorios</th></tr></thead><tbody>`;
     rows.slice(0, 1000).forEach(x => {
       h += `<tr><td><span class="pat-fi-link" data-interno="${escapeHtml(x.interno)}" title="Ver la ficha" style="cursor:pointer; font-weight:700; color:var(--blue); text-decoration:underline dotted;">${escapeHtml(x.interno)}</span></td>
-        <td>${escapeHtml(lbl(x.marca))}</td><td>${escapeHtml(x.modelo)}${x.cat ? `<div class="hint" style="font-size:11.5px;">${escapeHtml(x.cat)}</div>` : ''}</td><td>${escapeHtml(x.color)}</td>
-        <td>${escapeHtml(x.cliente)}</td><td>${escapeHtml(x.vendedor)}</td><td>${entFmt(x.fres)}</td><td style="text-align:center;">${x.dias === null ? '—' : x.dias}</td>
+        <td>${escapeHtml(lbl(x.marca))}</td><td>${escapeHtml(x.modelo)}${x.cat ? `<div class="hint" style="font-size:11.5px;">${escapeHtml(x.cat)}</div>` : ''}</td>
+        <td>${escapeHtml(x.cliente)}</td>
+        <td>${!x.cred ? '<span class="hint">Sin crédito</span>' : x.credLiq ? `<span class="badge-entrega ok" title="${x.credF ? 'Liquidado el ' + escapeHtml(x.credF) : ''}">💳 Liquidado</span>` : `<span class="badge-entrega bad" title="Crédito sin liquidar">${escapeHtml(x.credEst || 'Sin liquidar')}</span>`}</td>
+        <td>${x.usado ? '<span class="badge-entrega ok" title="Entrega un usado en la operación (Tiene Pago Usado = SI)">🚗 SI</span>' : '<span class="hint">NO</span>'}</td><td>${escapeHtml(x.color)}</td><td>${escapeHtml(x.vendedor)}</td><td>${entFmt(x.fres)}</td><td style="text-align:center;">${x.dias === null ? '—' : x.dias}</td>
         <td>${x.farr ? entFmt(x.farr) : '<span class="hint">Sin arribar</span>'}</td><td>${escapeHtml(x.ubic || '—')}</td><td class="col-fecha">${alTurnoFmt(x.r)}</td><td class="col-fecha">${alFinFmt(x.r)}</td>
         <td>${x.acc ? `<span class="badge-entrega ok">🎒 ${x.accEnv ? 'Enviado' : 'Cargados'}</span>` : '<span class="badge-entrega bad">🎯 Sin accesorios</span>'}</td></tr>`;
     });
-    if (!rows.length) h += `<tr><td colspan="13" class="hint">Sin reservados con estos filtros</td></tr>`;
-    if (rows.length > 1000) h += `<tr><td colspan="13" class="hint">Se muestran los primeros 1000 de ${rows.length}</td></tr>`;
+    if (!rows.length) h += `<tr><td colspan="15" class="hint">Sin reservados con estos filtros</td></tr>`;
+    if (rows.length > 1000) h += `<tr><td colspan="15" class="hint">Se muestran los primeros 1000 de ${rows.length}</td></tr>`;
     $('rsvTable').innerHTML = h + '</tbody>';
   }
 
