@@ -9275,7 +9275,7 @@
     const ubicTaller = up('Ubicacion').startsWith('TALLER');
     return m.filter(k => !exc.has(k) && !(k === 'ubicacion' && exc.has('accesorios') && ubicTaller));
   }
-  let patMotivoFilter = null;
+  let patMotivoFilter = null, PAT_CARD_ROWS = [];
 
   function tieneCreditoSinLiquidar(row){
     const credito = (row['Credito?'] || '').toString().trim().toUpperCase();
@@ -12400,6 +12400,7 @@
       {estado:'noOk', label:'🔴 No OK para entregar', sub:'Falta alistaje, accesorios, crédito, GEAC, avería, etc.', color:'var(--red)'}
     ];
     const noOkRows = baseRowsConFiltros.filter(r => patEstadoEntregaDeRow(r) === 'noOk');
+    PAT_CARD_ROWS = baseRowsConFiltros; // lo que cuentan los cuadros de estado (para su Excel)
     const motivoCounts = {};
     noOkRows.forEach(r => patMotivosNoOk(r, {sinDominio: FAC}).forEach(k => { motivoCounts[k] = (motivoCounts[k] || 0) + 1; }));
     const motivosHtml = PAT_MOTIVOS_NOOK.filter(m => motivoCounts[m.k])
@@ -12438,6 +12439,7 @@
         ${patVsAyer(counts[c.estado], ayer(x => x.e === c.estado), snapRef, c.estado !== 'okDentro')}
         <div class="brand-breakdown">de ${totalConFiltroMarca.toLocaleString('es-AR')} pendientes de entregar</div>
         ${c.estado === 'noOk' && motivosHtml ? `<div class="pat-motivos"><div class="pm-title">Qué los frena (un auto puede tener varios)${patMotivoFilter ? ' · <u>clic de nuevo para quitar el filtro</u>' : ''}</div>${motivosHtml}</div>${canalHtml}` : ''}
+        ${counts[c.estado] ? `<button type="button" class="page-btn" data-estado-xlsx="${c.estado}" style="margin-top:10px; font-size:12px;" title="${c.estado === 'noOk' && patMotivoFilter ? 'Baja solo los autos del motivo elegido' : 'Baja los autos de este cuadro'}">⬇️ Excel${c.estado === 'noOk' && patMotivoFilter ? ' del motivo elegido' : ''}</button>` : ''}
       </div>
     `).join('') + (() => {
       const cordobaCount = rowsEstadoFiltrado.filter(esCbaSLA).length;
@@ -12712,6 +12714,8 @@
       return;
     }
     if (e.target.closest('[data-usados-xlsx]')){ exportarUsadosExcel(); return; }
+    const exBtn = e.target.closest('[data-estado-xlsx]');
+    if (exBtn){ exportarEstadoExcel(exBtn.dataset.estadoXlsx); return; }
     const mesEl = e.target.closest('[data-mespat]');
     if (mesEl){ patMesPatFilter = patMesPatFilter === mesEl.dataset.mespat ? null : mesEl.dataset.mespat; patCurrentPage = 1; renderPatentadosSection(); return; }
     const tram = e.target.closest('[data-tram]');
@@ -13005,8 +13009,43 @@
     downloadBlob(blob, `${PAT_MODO === 'fac' ? 'facturados' : 'patentados'}_${todayStamp()}.csv`);
   });
 
-  function buildPatentadosExcelExportRows(){
-    return PAT_SORTED_ROWS.map(r => ({
+  const patMotLbl = k => { const m = PAT_MOTIVOS_NOOK.find(x => x.k === k); return m ? m.label.replace(/^\S+\s/, '') : k; };
+  // Excel de un cuadro de estado (OK en plazo / fuera de plazo / No OK): los mismos autos que cuenta el
+  // cuadro y, si hay un motivo elegido en "No OK", solo esos. Suma qué frena a cada auto y un resumen.
+  function exportarEstadoExcel(estado){
+    const FAC = PAT_MODO === 'fac', noOk = estado === 'noOk';
+    const mots = r => patMotivosNoOk(r, {sinDominio: FAC});
+    const mot = noOk ? patMotivoFilter : null;
+    const rows = PAT_CARD_ROWS.filter(r => patEstadoEntregaDeRow(r) === estado && (!mot || mots(r).includes(mot)))
+      .sort((a, b) => (patDiasDesde(b) || 0) - (patDiasDesde(a) || 0));
+    if (!rows.length){ showToast('No hay autos para descargar'); return; }
+    const base = buildPatentadosExcelExportRows(rows);
+    const data = rows.map((r, i) => {
+      const t = agTurnoPendienteSistema(r), {Marca, Interno, Observacion, ...resto} = base[i];
+      return Object.assign({'Marca': Marca, 'Interno': Interno, 'VIN': (r['Chasis'] || '').toString().trim()},
+        noOk ? {'Que lo frena': mots(r).map(patMotLbl).join(' · ')} : {}, resto,
+        {[FAC ? 'Dias desde facturacion' : 'Dias desde patentamiento']: patDiasDesde(r) === null ? '' : patDiasDesde(r),
+          'Vendedor': r['Vendedor'] || '', 'Ubicacion': (r['Ubicacion'] || '').toString().trim(), 'Motivo ubicacion': (r['Motivo Cambio Ubicacion'] || '').toString().trim(),
+          'Turno de entrega': tieneTurnoEntregaDado(r) ? formatDateDisplay(r['Fecha Turno Entrega']) : (t ? `${entFmt(agFromKey(t.fecha))} ${t.hora} (agenda)` : ''),
+          'Observacion': Observacion});
+    });
+    const hoja = d => { const ws = XLSX.utils.json_to_sheet(d); ws['!cols'] = Object.keys(d[0]).map(k => ({wch: Math.min(45, Math.max(k.length + 2, ...d.map(x => String(x[k] === undefined ? '' : x[k]).length + 1)))})); return ws; };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, hoja(data), 'Autos');
+    if (noOk){
+      // Motivo × unidad de negocio (un auto puede tener varios motivos: la suma supera el total de autos)
+      const canal = r => (r['Canal'] || '').toString().trim() || 'Sin dato', canales = [...new Set(rows.map(canal))].sort();
+      const fila = (t, rs) => Object.assign({'Motivo': t, 'Autos': rs.length}, Object.fromEntries(canales.map(c => [c, rs.filter(r => canal(r) === c).length])));
+      const res = PAT_MOTIVOS_NOOK.map(m => fila(patMotLbl(m.k), rows.filter(r => mots(r).includes(m.k)))).filter(x => x.Autos).sort((a, b) => b.Autos - a.Autos);
+      res.push(fila('Total de autos (un auto puede tener varios motivos)', rows));
+      XLSX.utils.book_append_sheet(wb, hoja(res), 'Resumen');
+    }
+    const nom = {okDentro: 'ok_en_plazo', okFuera: 'ok_fuera_de_plazo', noOk: 'no_ok'}[estado] + (mot ? '_' + mot : '');
+    XLSX.writeFile(wb, `${FAC ? 'facturados' : 'patentados'}_${nom}_${todayStamp()}.xlsx`);
+  }
+
+  function buildPatentadosExcelExportRows(src){
+    return (src || PAT_SORTED_ROWS).map(r => ({
       'Marca': r['Marca'] || '',
       'Interno': r['Interno'] || '',
       'Nro. Operacion': r['Nro. Operacion'] || '',
