@@ -1951,6 +1951,7 @@
 
         <div class="patentados-kpis" id="gestoriaKpis" style="margin-top:16px;"></div>
 
+        <div id="gesGuia" style="margin-top:16px;"></div>
         <div class="table-search" style="margin-top:16px;">
           <input type="text" id="gesSearchInput" placeholder="Buscar por interno o cliente…" autocomplete="off">
         </div>
@@ -5759,6 +5760,62 @@
     renderGestoriaSection();
   });
 
+  // ---- Por qué está vacía una fecha del circuito (en lugar de mostrar solo un guion) ----
+  //   na    = no aplica: Plan Ahorro no lleva "Inicio trámite"; cliente / invitado hacen el trámite por su cuenta
+  //   aun   = todavía no llegó a esa etapa (o se patentó hace 3 días hábiles o menos)
+  //   dem   = patentado hace 4 a 10 días hábiles y falta el Fin de trámite o la entrega a GEAC
+  //   falta = probable olvido: ya hay una etapa posterior cargada, o pasaron más de 10 días hábiles
+  const GES_VACIO = {
+    na:    {l:'No aplica', c:'var(--text-dim)', d:'esa etapa no corresponde a este auto'},
+    aun:   {l:'Aún no', c:'var(--text-dim)', d:'todavía no llegó a esa etapa'},
+    dem:   {l:'⏳ Demorado', c:'var(--amber)', d:'patentado hace 4 a 10 días hábiles y sigue sin fecha'},
+    falta: {l:'⚠️ Falta cargar', c:'var(--red)', d:'ya hay una etapa posterior, o pasaron más de 10 días hábiles del patentamiento'}
+  };
+  const GES_CAMPOS = [['Fecha Inicio Tramite', 'Inicio trámite'], ['Fecha Gestoria', 'Gestoría'], ['Fecha Listo GI', 'Listo GI'], ['Fecha Entrega Tramite GE', 'Entrega GE'], ['Fecha Fin Tramite', 'Fin trámite'], ['Fecha Entrega Tramite a GEAC', 'Entrega GEAC']];
+  let gesVacioFilter = null; // null | 'dem' | 'falta'
+  function gesVacio(r, campo){
+    const t = c => (r[c] || '').toString().trim();
+    if (t(campo)) return null;
+    const i = GES_CAMPOS.findIndex(x => x[0] === campo), pt = t('Patenta?').toUpperCase();
+    if (pt && pt !== 'MAIPU') return campo === 'Fecha Gestoria' ? 'aun' : 'na';
+    if (i === 0 && t('Canal').toUpperCase() === 'PLAN AHORRO') return 'na';
+    if (GES_CAMPOS.slice(i + 1).some(x => t(x[0]))) return 'falta';
+    const pat = gesD(r, 'Fecha Patentamiento');
+    if (!pat) return 'aun';
+    if (i < 4) return 'falta'; // patentado: tuvo que pasar por estas etapas
+    const hoy = new Date(); hoy.setHours(0,0,0,0);
+    const d = diasHabilesSLA(pat, hoy);
+    return d <= 3 ? 'aun' : d <= 10 ? 'dem' : 'falta';
+  }
+  const gesTiene = (r, k) => GES_CAMPOS.some(x => gesVacio(r, x[0]) === k);
+  const gesFaltan = (r, k) => GES_CAMPOS.filter(x => gesVacio(r, x[0]) === k).map(x => x[1]).join(', ');
+  function gesFechaCel(r, campo){
+    const k = gesVacio(r, campo); if (!k) return formatDateDisplay(r[campo]);
+    const v = GES_VACIO[k];
+    return `<span style="font-size:11.5px; color:${v.c};${k === 'na' || k === 'aun' ? '' : ' font-weight:700;'}" title="${v.d}">${v.l}</span>`;
+  }
+  function renderGesGuia(rows){
+    const box = $('gesGuia'), abierto = box.querySelector('details') ? box.querySelector('details').open : true;
+    const n = {na:0, aun:0, dem:0, falta:0}; rows.forEach(r => GES_CAMPOS.forEach(x => { const k = gesVacio(r, x[0]); if (k) n[k]++; }));
+    const autos = k => rows.filter(r => gesTiene(r, k)).length;
+    const fila = (k, txt) => { const clic = k === 'dem' || k === 'falta', a = clic ? autos(k) : 0, on = gesVacioFilter === k;
+      return `<div ${clic && a ? `data-gesvacio="${k}" title="Clic para ver solo estos autos"` : ''} style="display:flex; flex-wrap:wrap; gap:2px 12px; align-items:baseline; padding:5px 8px; border-radius:7px; font-size:12.5px; ${clic && a ? 'cursor:pointer;' : ''}${on ? ' outline:2px solid var(--blue);' : ''}">
+        <b style="flex:0 0 112px; color:${GES_VACIO[k].c};">${GES_VACIO[k].l}</b><span style="flex:1 1 220px;">${txt}</span>
+        <b style="${clic && a ? 'text-decoration:underline dotted;' : ''}">${clic ? `${a} auto${a === 1 ? '' : 's'}` : `${n[k]} fecha${n[k] === 1 ? '' : 's'}`}</b></div>`; };
+    box.innerHTML = `<details ${abierto ? 'open' : ''} style="border:1px solid var(--border); border-radius:10px; padding:10px 14px; background:var(--surface-2);">
+      <summary style="cursor:pointer; font-weight:700;">📖 Cómo se mueve el trámite y cómo leer la tabla</summary>
+      <div style="margin:8px 0; font-size:13px; line-height:1.6;"><b>Recorrido:</b> Factura → Inicio trámite → Gestoría → <b>Listo GI</b> (terminó la gestoría interna) → <b>Entrega GE</b> (sale al registro) → Patentado y Fin trámite → <b>Entrega GEAC</b> (vuelve la carpeta).<br>
+        <b>Cambia según el auto:</b> Plan Ahorro no lleva "Inicio trámite". Si patenta el cliente o un invitado, acá solo se carga "Gestoría".</div>
+      <div><div class="pm-title" style="margin-bottom:4px;">Qué significa cada casillero sin fecha${gesVacioFilter ? ' · <u>clic de nuevo para quitar el filtro</u>' : ''}</div>
+        ${fila('na', 'Esa etapa no corresponde a este auto.')}
+        ${fila('aun', 'Todavía no llegó a esa etapa. Es normal.')}
+        ${fila('dem', 'Patentado hace 4 a 10 días hábiles sin Fin de trámite o sin GEAC. Lo habitual es 1 día.')}
+        ${fila('falta', 'Probable olvido: ya hay una etapa posterior cargada, o pasaron más de 10 días hábiles del patentamiento.')}</div>
+      <div style="margin-top:6px; font-size:12px; color:var(--text-dim);">Ojo con "Observados sin arreglar": la fecha de arreglo casi nunca se registra, así que puede incluir autos ya resueltos.</div></details>`;
+  }
+  $('gesGuia').addEventListener('click', e => { const m = e.target.closest('[data-gesvacio]'); if (!m) return;
+    gesVacioFilter = gesVacioFilter === m.dataset.gesvacio ? null : m.dataset.gesvacio; gesCurrentPage = 1; renderGestoriaSection(); });
+
   function renderGestoriaSection(){
     const universo = gestoriaUniverso();
     const totalObservado = universo.filter(r => gesEstadoDeRow(r) === 'observado').length;
@@ -5821,6 +5878,9 @@
     if (gesSearchTerm){
       rows = rows.filter(r => matchesInterno(r, gesSearchTerm));
     }
+    if (gesVacioFilter && !rows.some(r => gesTiene(r, gesVacioFilter))) gesVacioFilter = null;
+    renderGesGuia(rows);
+    if (gesVacioFilter) rows = rows.filter(r => gesTiene(r, gesVacioFilter));
 
     GES_SORTED_ROWS = rows.slice().sort((a,b) => {
       const da = gesEtapaActual(a);
@@ -5879,12 +5939,12 @@
           <td>${escapeHtml(gesCreditoTxt(r))}</td>
           <td>${etapaBadge}</td>
           <td>${dias === null ? '—' : `<span class="bomb-dias ${diasCls}">${dias}d</span>`}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Inicio Tramite'])}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Gestoria'])}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Listo GI'])}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Entrega Tramite GE'])}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Fin Tramite'])}</td>
-          <td class="col-fecha">${formatDateDisplay(r['Fecha Entrega Tramite a GEAC'])}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Inicio Tramite')}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Gestoria')}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Listo GI')}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Entrega Tramite GE')}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Fin Tramite')}</td>
+          <td class="col-fecha">${gesFechaCel(r, 'Fecha Entrega Tramite a GEAC')}</td>
           <td>${gesObservadoSinArreglar(r) ? `<span class="badge-entrega bad">🚨 Sí</span>` : '—'}</td>
           <td style="white-space:nowrap;">${gesSlaBadge(gesSlaGI(r), 'Gestoría interna')}</td>
           <td style="white-space:nowrap;">${gesSlaBadge(gesSlaGE(r), 'Gestoría externa')}</td>
@@ -5910,7 +5970,7 @@
   });
 
   $('clearGestoriaFiltersBtn').addEventListener('click', () => {
-    gesSlaFilter = null;
+    gesSlaFilter = null; gesVacioFilter = null;
     $('gesBrandSelectAll').click();
     gesEstadoFilter = new Set(['observado','enCurso','completo']);
     syncGesEstadoButtons();
@@ -5923,6 +5983,7 @@
   const gesCreditoTxt = r => !gesCredito(r) ? 'Sin crédito' : ((r['Fecha Liquidacion Credito'] || '').toString().trim() ? 'Liquidado ' + formatDateDisplay(r['Fecha Liquidacion Credito']) : 'Sin liquidar');
   $('gestoriaTableBody').addEventListener('click', e => { const l = e.target.closest('.pat-fi-link'); if (l) fiAbrir(l.dataset.interno); });
   function buildGestoriaExportRows(){
+    const fv = (r, c) => { const k = gesVacio(r, c); return k ? GES_VACIO[k].l.replace(/^[^A-Za-zÁÉÍÓÚ]+/, '') : formatDateDisplay(r[c]); };
     return GES_SORTED_ROWS.map(r => {
       const etapa = gesEtapaActual(r);
       const dias = etapa ? diasDesdeFecha(r[etapa.field]) : null;
@@ -5937,12 +5998,13 @@
         'Certificado': (r['Fecha Arribo Certificado'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Certificado']) : 'Sin certificado', 'Credito': gesCreditoTxt(r),
         'Etapa actual': etapa ? etapa.label : 'Sin iniciar',
         'Dias en etapa': dias === null ? '' : dias,
-        'Inicio Tramite': formatDateDisplay(r['Fecha Inicio Tramite']),
-        'Gestoria': formatDateDisplay(r['Fecha Gestoria']),
-        'Listo GI': formatDateDisplay(r['Fecha Listo GI']),
-        'Entrega Tramite GE': formatDateDisplay(r['Fecha Entrega Tramite GE']),
-        'Fin Tramite': formatDateDisplay(r['Fecha Fin Tramite']),
-        'Entrega GEAC': formatDateDisplay(r['Fecha Entrega Tramite a GEAC']),
+        'Inicio Tramite': fv(r, 'Fecha Inicio Tramite'),
+        'Gestoria': fv(r, 'Fecha Gestoria'),
+        'Listo GI': fv(r, 'Fecha Listo GI'),
+        'Entrega Tramite GE': fv(r, 'Fecha Entrega Tramite GE'),
+        'Fin Tramite': fv(r, 'Fecha Fin Tramite'),
+        'Entrega GEAC': fv(r, 'Fecha Entrega Tramite a GEAC'),
+        'Falta cargar': gesFaltan(r, 'falta'), 'Demorado': gesFaltan(r, 'dem'),
         'Observado sin arreglar': gesObservadoSinArreglar(r) ? 'Sí' : 'No',
         'Plazo GI': (x => !x ? '' : x.estado === 'espera' ? 'Espera ' + x.espera.join(' y ') : `${x.estado} · ${x.dh} dh de ${x.plazo}`)(gesSlaGI(r)),
         'Plazo GE': (x => !x ? '' : `${x.estado} · ${x.dh} dh de ${x.plazo} (${x.zona})`)(gesSlaGE(r))
