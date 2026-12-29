@@ -16036,16 +16036,37 @@
     return a;
   }
 
+  // Turno de entrega de hoy en adelante, para el encabezado de la ficha: el de la Agenda de la app
+  // (trae hora y entregador) y, si no hay, el de la base. Si ya hay aviso de entrega, no se muestra.
+  function fiTurnoEntrega(r){
+    if (fiTxt(r, 'Fecha Entrega Unidad') || entregadoManual(r)) return null;
+    const hoy = new Date(); hoy.setHours(0,0,0,0);
+    const base = fiD(r, 'Fecha Turno Entrega'), fb = base && base >= hoy ? base : null;
+    let t = null;
+    try { t = agTurnosDe(fiTxt(r, 'Interno')).find(x => ['turno', 'reservado', 'ofrecido'].includes(x.estado)) || null; } catch(e){}
+    if (!t && !fb) return null;
+    const f = t ? agFromKey(t.fecha) : fb, dif = fiDias(hoy, f);
+    return {f, hora: t ? t.hora : '', ent: t ? t.entregador : '', conf: !t || t.estado === 'turno', estado: t ? t.estado : '',
+      cuando: dif === 0 ? 'hoy' : dif === 1 ? 'mañana' : `en ${dif} días`,
+      nota: !t ? 'Turno de la base' : !fb ? 'Turno de la Agenda de la app · todavía no figura en la base' : agKey(fb) !== t.fecha ? `Turno de la Agenda de la app · la base dice ${entFmt(fb)}` : 'Turno de la Agenda de la app y de la base',
+      difiere: !!(t && fb && agKey(fb) !== t.fecha), fb};
+  }
+  function fiTurnoBadge(r){
+    const t = fiTurnoEntrega(r); if (!t) return '';
+    const c = t.conf ? '76,141,255' : '245,158,11', col = t.conf ? 'var(--blue)' : '#f59e0b';
+    return `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(${c},.15); color:${col}; border:1px solid ${col};" title="${escapeHtml(t.nota)}">📅 ${t.conf ? 'Turno de entrega' : t.estado === 'ofrecido' ? 'Turno ofrecido (sin confirmar)' : 'Turno reservado (sin confirmar)'}: ${entFmt(t.f)}${t.hora ? ' · ' + escapeHtml(t.hora) : ''}${t.ent ? ' · ' + escapeHtml(t.ent) : ''} (${t.cuando})</span>${t.difiere ? `<span class="hint" style="color:var(--amber);">⚠️ la base dice ${entFmt(t.fb)}</span>` : ''}`;
+  }
   function fiRender(r){
     const i = fiTxt(r, 'Interno'), mk = fiTxt(r, 'Marca').toUpperCase();
     const ent = fiEntregaRazon(r);
     const cat = categorize(r);
     let estado;
-    if (ent) estado = `<span style="color:var(--green); font-weight:700;">✅ Entregado</span> <span class="hint">— por: ${escapeHtml(ent)}</span>`;
+    const tHoy = fiTurnoEntrega(r), soloTurno = /^Turno (cumplido|de entrega)/.test(ent || '');
+    if (ent && soloTurno && tHoy && tHoy.cuando === 'hoy') estado = `<b style="color:var(--blue)">🚚 Se entrega hoy</b> <span class="hint">— ya cuenta como entregado en el tablero</span>`;
+    else if (ent) estado = `<span style="color:var(--green); font-weight:700;">✅ Entregado</span> <span class="hint">— por: ${escapeHtml(ent)}</span>`;
     else if (cat === 'Patentado'){
       const m = patMotivosNoOk(r).filter(k => k !== 'turno').map(k => (PAT_MOTIVOS_NOOK.find(x => x.k === k) || {label:k}).label);
-      estado = tieneTurnoEntregaDado(r) ? `<b style="color:var(--blue)">📅 Con turno de entrega ${formatDateDisplay(r['Fecha Turno Entrega'])}</b>`
-        : (isOkParaTurno(r) ? '<b style="color:var(--green)">🟢 Patentado · OK para entregar</b>' : `<b style="color:var(--red)">🔴 Patentado · No OK</b> <span class="hint">— ${escapeHtml(m.join(' · '))}</span>`);
+      estado = (((isOkParaTurno(r) || (fiTurnoEntrega(r) && !m.length)) ? '<b style="color:var(--green)">🟢 Patentado · OK para entregar</b>' : `<b style="color:var(--red)">🔴 Patentado · No OK</b> <span class="hint">— ${escapeHtml(m.join(' · '))}</span>`));
     } else estado = `<b>${escapeHtml(cat === 'Sin operacion' ? 'Sin operación (stock)' : cat)}</b>`;
 
     // Línea de tiempo del circuito
@@ -16115,6 +16136,7 @@
         <span class="hint">${escapeHtml(fiTxt(r, 'Color'))} · VIN ${escapeHtml(fiTxt(r, 'Chasis'))}</span>
       </div>
       <div style="margin:8px 0 10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${estado}
+        ${fiTurnoBadge(r)}
         ${unidadNoPaga(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(255,92,77,.14); color:var(--red); border:1px solid var(--red);" title="Compra de Maipú sin Fecha Pago Fab en la base">💰 Unidad no paga</span>` : ''}
         ${esUnidadPropia(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(245,158,11,.16); color:#f59e0b; border:1px solid rgba(245,158,11,.45);" title="Compra propia patentada a nombre de Maipú, sin venta a cliente: no cuenta como pendiente de entrega">🚗 Unidad propia / demo</span>` : ''}
         ${r.__comp ? `<span class="hint" style="padding:3px 10px; border-radius:14px; border:1px dashed var(--border); font-size:12px;" title="Este auto no viene en la base diaria (por fecha de pedido); sale de la base por fecha de arribo">🚛 de la base por arribo</span>` : ''}
