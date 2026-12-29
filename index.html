@@ -13194,46 +13194,44 @@
   });
 
   // ---------- Export Patentados ----------
-  function buildPatentadosExportRows(){
-    return PAT_SORTED_ROWS.map(r => ({
-      'Marca': r['Marca'] || '',
-      'Interno': r['Interno'] || '',
-      'Nro. Operacion': r['Nro. Operacion'] || '',
-      'Modelo': r['Modelo'] || '',
-      'Color': r['Color'] || '',
-      'Cliente': r['Cliente'] || '',
-      [PAT_MODO === 'fac' ? 'Fecha Facturacion' : 'Fecha Patentamiento']: formatDateDisplay(r[patFechaCampo()]),
-      ...(PAT_MODO === 'fac' ? {'Patentamiento estimado (SLA)': formatDateDisplay(facPatEstimada(r)), 'Tramite de patentamiento': facTramiteDetalle(r)} : {}),
-      'Fecha Arribo': formatDateDisplay(r['Fecha Arribo Unidad']),
-      'Entrega': isEntregado(r) ? 'Entregado' : 'Falta entregar',
-      'Averia': hasAveria(r) ? 'SI' : 'NO',
-      'Con Dominio': (r['Dominio'] || '').toString().trim() !== '' ? 'SI' : 'NO',
-      [PAT_MODO === 'fac' ? 'Listo (salvo patente)' : 'OK para turno']: isOkParaTurno(r, {sinDominio: PAT_MODO === 'fac'}) ? 'SI' : 'NO',
-      'Bloqueo saldo / pago': bloqueoActivo(r) ? 'SI' : (bloqueoRec(r) ? 'Liberado' : ''),
-      'Invitado': isInvitado(r) ? (r['Invitado'] || '').toString().trim() : 'No',
-      'Tipo Compra Stock': (r['Tipo Compra Stock'] || '').toString().trim() || 'Sin dato',
-      [PAT_MODO === 'fac' ? 'Dias desde facturacion' : 'Dias desde patentamiento']: (() => { const d = patDiasDesde(r); return d === null ? '' : d; })(),
-      'Usado': esUsado(r) ? 'SI' : 'NO',
-      'Ubicacion actual': (r['Ubicacion'] || '').toString().trim() || '',
-      'Alistado': isAlistado(r) ? 'SI' : 'NO',
-      'Fecha Turno Alistaje': formatDateDisplay(r['Fecha Turno Alistaje']),
-      'Patenta': r['Patenta?'] || '',
-      'Documentacion a GEAC': (r['Patenta?'] || '').toString().trim().toUpperCase() !== 'MAIPU'
-        ? 'No aplica'
-        : ((r['Fecha Entrega Tramite a GEAC'] || '').toString().trim() !== '' ? 'Entregado' : 'Pendiente'),
-      'Fecha Entrega Tramite a GEAC': formatDateDisplay(r['Fecha Entrega Tramite a GEAC']),
-      'Accesorios': !tieneAccesorios(r)
-        ? 'No aplica'
-        : (accesoriosListos(r) ? 'Completados' : (accesoriosEnviados(r) ? 'Sin reingreso' : 'Pendiente de accesorizar')),
-      'Credito': (r['Credito?'] || '').toString().trim().toUpperCase() !== 'SI'
-        ? 'No aplica'
-        : (tieneCreditoSinLiquidar(r) ? 'Sin liquidar' : 'Liquidado'),
-      'Turno de Entrega': tieneTurnoEntregaDado(r) ? 'CON TURNO' : (agTurnoPendienteSistema(r) ? 'TURNO EN AGENDA (falta en TIMM)' : 'SIN TURNO'),
-      'Turno en agenda': (t => t ? `${entFmt(agFromKey(t.fecha))} ${t.hora} · ${t.entregador}` : '')(agTurnoPendienteSistema(r)),
-      'Fecha Turno Entrega': formatDateDisplay(r['Fecha Turno Entrega']),
-      'Observacion': (OBSERVATIONS.get(obsKey((r['Interno']||'').toString().trim(), 'patentados')) || {}).observacion || ''
-    }));
+  // Una fila por auto con TODO lo que muestra la tabla (mismo orden), más VIN, vendedor, contacto de ubicación, etc.
+  // La usan el Excel y el CSV de Patentados / Facturados y los Excel de los cuadros de estado.
+  function patFilaCompleta(r){
+    const FAC = PAT_MODO === 'fac', t = c => (r[c] || '').toString().trim(), f = c => t(c) ? formatDateDisplay(r[c]) : '', sn = v => v ? 'SI' : 'NO';
+    const maipu = t('Patenta?').toUpperCase() === 'MAIPU', cred = t('Credito?').toUpperCase() === 'SI', i = t('Interno');
+    const tAg = agTurnoPendienteSistema(r), dias = patDiasDesde(r), exc = patExcRec(r);
+    return {
+      'Marca': t('Marca'), 'Interno': i, 'VIN': t('Chasis'), 'Nro. Operacion': t('Nro. Operacion'),
+      'Que lo frena': patMotivosNoOk(r, {sinDominio: FAC}).map(patMotLbl).join(' · '),
+      'Modelo': t('Modelo'), 'Catalogo': t('Catalogo'), 'Color': t('Color'), 'Cliente': t('Cliente'), 'Localidad': t('Localidad'),
+      'Vendedor': t('Vendedor'), 'Canal': t('Canal'),
+      [FAC ? 'Fecha Facturacion' : 'Fecha Patentamiento']: f(patFechaCampo()),
+      [FAC ? 'Dias desde facturacion' : 'Dias desde patentamiento']: dias === null ? '' : dias,
+      'Fecha Arribo': f('Fecha Arribo Unidad') || 'Sin arribo',
+      'Invitado': isInvitado(r) ? t('Invitado') : 'No', 'Tipo Compra Stock': t('Tipo Compra Stock') || 'Sin dato', 'Usado': sn(esUsado(r)),
+      'Ubicacion actual': t('Ubicacion'), 'Motivo ubicacion': t('Motivo Cambio Ubicacion'), 'En DQ': sn(t('Ubicacion').toUpperCase() === 'PRE-ENTREGA D.QUIROS'),
+      'Con averia': sn(hasAveria(r)), 'Detalle averia': hasAveria(r) ? t('Descripcion Averia') : '',
+      ...(FAC ? {'Patentamiento estimado (SLA)': (e => e ? formatDateDisplay(e) : '')(facPatEstimada(r)), 'Tramite de patentamiento': facTramiteDetalle(r)} : {'Dominio': t('Dominio')}),
+      'Pago a fabrica': f('Fecha Pago Fab') || (unidadNoPaga(r) ? 'NO PAGA' : ''), 'Certificado': f('Fecha Arribo Certificado') || 'NO', 'Patenta': t('Patenta?'),
+      'Alistado': sn(isAlistado(r)), 'Turno alistaje': f('Fecha Turno Alistaje'), 'Fin alistaje': f('Fecha Alistaje'),
+      'GEAC': !maipu ? 'No aplica' : (t('Fecha Entrega Tramite a GEAC') ? 'Entregado' : 'Pendiente'), 'Fecha GEAC': f('Fecha Entrega Tramite a GEAC'),
+      'Accesorios': !tieneAccesorios(r) ? 'No aplica' : (accesoriosListos(r) ? 'Completados' : (accesoriosEnviados(r) ? 'Sin reingreso' : 'Pendiente de accesorizar')),
+      'Credito': !cred ? 'No aplica' : (tieneCreditoSinLiquidar(r) ? 'Sin liquidar' : 'Liquidado'),
+      'Bloqueo saldo / pago': bloqueoActivo(r) ? 'SI' : (bloqueoRec(r) ? 'Liberado' : 'NO'),
+      [FAC ? 'Listo (salvo patente)' : 'OK para entregar']: sn(isOkParaTurno(r, {sinDominio: FAC})),
+      'Turno de entrega': tieneTurnoEntregaDado(r) ? f('Fecha Turno Entrega') : (tAg ? `${entFmt(agFromKey(tAg.fecha))} ${tAg.hora} · ${tAg.entregador} (agenda, falta en TIMM)` : 'SIN TURNO'),
+      'Excepcion': exc ? [...patExc(r)].join(', ') + (exc.observacion ? ' · ' + exc.observacion : '') : '',
+      'Observacion': (OBSERVATIONS.get(obsKey(i, 'patentados')) || {}).observacion || ''
+    };
   }
+  // Hoja con el ancho de cada columna según su contenido
+  function hojaAncha(d){
+    const ws = XLSX.utils.json_to_sheet(d);
+    ws['!cols'] = Object.keys(d[0]).map(k => ({wch: Math.min(45, Math.max(k.length + 2, ...d.map(x => String(x[k] === undefined ? '' : x[k]).length + 1)))}));
+    ws['!autofilter'] = {ref: ws['!ref']};
+    return ws;
+  }
+  const buildPatentadosExportRows = () => PAT_SORTED_ROWS.map(patFilaCompleta);
 
   function downloadBlob(blob, filename){
     const url = URL.createObjectURL(blob);
@@ -13269,17 +13267,7 @@
     const rows = PAT_CARD_ROWS.filter(r => patEstadoEntregaDeRow(r) === estado && (!mot || mots(r).includes(mot)))
       .sort((a, b) => (patDiasDesde(b) || 0) - (patDiasDesde(a) || 0));
     if (!rows.length){ showToast('No hay autos para descargar'); return; }
-    const base = buildPatentadosExcelExportRows(rows);
-    const data = rows.map((r, i) => {
-      const t = agTurnoPendienteSistema(r), {Marca, Interno, Observacion, ...resto} = base[i];
-      return Object.assign({'Marca': Marca, 'Interno': Interno, 'VIN': (r['Chasis'] || '').toString().trim()},
-        noOk ? {'Que lo frena': mots(r).map(patMotLbl).join(' · ')} : {}, resto,
-        {[FAC ? 'Dias desde facturacion' : 'Dias desde patentamiento']: patDiasDesde(r) === null ? '' : patDiasDesde(r),
-          'Vendedor': r['Vendedor'] || '', 'Ubicacion': (r['Ubicacion'] || '').toString().trim(), 'Motivo ubicacion': (r['Motivo Cambio Ubicacion'] || '').toString().trim(),
-          'Turno de entrega': tieneTurnoEntregaDado(r) ? formatDateDisplay(r['Fecha Turno Entrega']) : (t ? `${entFmt(agFromKey(t.fecha))} ${t.hora} (agenda)` : ''),
-          'Observacion': Observacion});
-    });
-    const hoja = d => { const ws = XLSX.utils.json_to_sheet(d); ws['!cols'] = Object.keys(d[0]).map(k => ({wch: Math.min(45, Math.max(k.length + 2, ...d.map(x => String(x[k] === undefined ? '' : x[k]).length + 1)))})); return ws; };
+    const data = rows.map(patFilaCompleta), hoja = hojaAncha;
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, hoja(data), 'Autos');
     if (noOk){
@@ -13294,31 +13282,10 @@
     XLSX.writeFile(wb, `${FAC ? 'facturados' : 'patentados'}_${nom}_${todayStamp()}.xlsx`);
   }
 
-  function buildPatentadosExcelExportRows(src){
-    return (src || PAT_SORTED_ROWS).map(r => ({
-      'Marca': r['Marca'] || '',
-      'Interno': r['Interno'] || '',
-      'Nro. Operacion': r['Nro. Operacion'] || '',
-      'Canal': r['Canal'] || '',
-      'Modelo': r['Modelo'] || '',
-      'Catalogo': r['Catalogo'] || '',
-      'Color': r['Color'] || '',
-      'Localidad': r['Localidad'] || '',
-      'Accesorios': !tieneAccesorios(r)
-        ? 'No aplica'
-        : (accesoriosListos(r) ? 'Completados' : (accesoriosEnviados(r) ? 'Sin reingreso' : 'Pendiente de accesorizar')),
-      'Patenta?': r['Patenta?'] || '',
-      'Usado?': esUsado(r) ? 'SI' : 'NO',
-      'Cliente': r['Cliente'] || '',
-      [PAT_MODO === 'fac' ? 'Fecha Facturacion' : 'Fecha Patentamiento']: formatDateDisplay(r[patFechaCampo()]),
-      'Observacion': (OBSERVATIONS.get(obsKey((r['Interno']||'').toString().trim(), 'patentados')) || {}).observacion || ''
-    }));
-  }
-
   $('patExportXlsxBtn').addEventListener('click', () => {
-    const data = buildPatentadosExcelExportRows();
-    if (!data.length) return;
-    const ws = XLSX.utils.json_to_sheet(data);
+    const data = buildPatentadosExportRows();
+    if (!data.length){ showToast('No hay autos con estos filtros'); return; }
+    const ws = hojaAncha(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, PAT_MODO === 'fac' ? 'Facturados' : 'Patentados');
     XLSX.writeFile(wb, `${PAT_MODO === 'fac' ? 'facturados' : 'patentados'}_${todayStamp()}.xlsx`);
