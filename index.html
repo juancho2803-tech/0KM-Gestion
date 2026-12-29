@@ -1961,6 +1961,9 @@
                 <th class="col-marca">Marca</th>
                 <th>Interno</th>
                 <th>Patenta</th>
+                <th>Cliente</th>
+                <th>Certificado</th>
+                <th>Crédito</th>
                 <th>Etapa actual</th>
                 <th>Días en etapa</th>
                 <th>Inicio trámite</th>
@@ -2583,6 +2586,7 @@
             <select class="month-select" id="regPat" title="Aplica a los pendientes. Los tiempos de GI y GE son siempre de Maipú."><option value="">Patenta: todos</option><option value="MAIPU">Patenta Maipú</option><option value="CLIENTE">Patenta el cliente</option><option value="INVITADO">Patenta el invitado</option><option value="OTRO">Sin definir</option></select>
             <select class="month-select" id="regMes" title="Aplica a los tiempos de GI y GE. Los pendientes se muestran siempre todos."></select>
           </div>
+          <div id="regQuien" style="margin-bottom:14px;"></div>
           <div class="patentados-kpis" id="regCards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 330px), 1fr));"></div>
           <div id="regBars" style="margin-top:14px;"></div>
           <div class="panel-head" style="margin-top:18px;"><h3 style="font-size:14px;" id="regDetTit"></h3><div class="hint" id="regDetHint"></div><button class="page-btn" id="regXlsx" type="button">⬇️ Excel</button></div>
@@ -5762,6 +5766,10 @@
     const totalCompleto = universo.filter(r => gesEstadoDeRow(r) === 'completo').length;
     const totalExterno = universo.filter(r => gesEstadoDeRow(r) === 'externo').length;
 
+    // Quién patenta los trámites de cada tarjeta
+    const quienes = a => { const c = {}; a.forEach(r => { const k = REG_PAT[(r['Patenta?'] || '').toString().trim().toUpperCase()] || 'Sin definir'; c[k] = (c[k] || 0) + 1; });
+      return Object.values(REG_PAT).filter(k => c[k]).map(k => `${k} <b>${c[k].toLocaleString('es-AR')}</b>`).join(' · '); };
+    const linQ = a => a.length ? `<div class="brand-breakdown" style="margin-top:4px;">👤 Patenta: ${quienes(a)}</div>` : '';
     const cards = [
       {estado:'observado', label:'🚨 Observados sin arreglar', value:totalObservado, color:'var(--red)'},
       {estado:'enCurso', label:'⏳ En curso', value:totalEnCurso, color:'var(--amber)'},
@@ -5773,6 +5781,7 @@
         <div class="brand-name">${c.label}</div>
         <div class="brand-count" style="color:${c.color}">${c.value.toLocaleString('es-AR')}</div>
         <div class="brand-breakdown">de ${universo.length.toLocaleString('es-AR')} en trámite</div>
+        ${linQ(universo.filter(r => gesEstadoDeRow(r) === c.estado))}
       </div>
     `).join('');
 
@@ -5797,6 +5806,7 @@
         <div class="brand-name">${titulo}</div>
         <div class="brand-count" style="color:${v ? 'var(--red)' : 'var(--green)'}">${v} vencido${v === 1 ? '' : 's'}</div>
         <div class="brand-breakdown">${ep} en plazo${es ? ` · ${es} esperando certificado/crédito` : ''}</div>
+        ${v ? linQ(ab.filter(([, x]) => x.estado === 'vencido').map(([r]) => r)).replace('Patenta:', 'Vencidos, patenta:') : ''}
         <div class="brand-breakdown" style="margin-top:4px;">${desc}</div>
         <div class="brand-breakdown" style="margin-top:4px; font-weight:700; color:${p === null ? 'var(--text-dim)' : (p >= 90 ? 'var(--green)' : (p >= 70 ? 'var(--amber)' : 'var(--red)'))};">Cumplimiento últimos 60 días: ${p === null ? '—' : p + '%'} ${c.length ? `(${c.length} trámites)` : ''}</div>
       </div>`;
@@ -5845,7 +5855,7 @@
     const tbody = $('gestoriaTableBody');
 
     if (!shown.length){
-      tbody.innerHTML = `<tr><td colspan="15" class="table-empty">No hay trámites para este filtro</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="17" class="table-empty">No hay trámites para este filtro</td></tr>`;
     } else {
       tbody.innerHTML = shown.map(r => {
         const etapa = gesEtapaActual(r);
@@ -5862,8 +5872,11 @@
         return `
         <tr>
           <td class="col-marca">${escapeHtml(r['Marca'])}</td>
-          <td>${escapeHtml(r['Interno'])}</td>
-          <td>${escapeHtml((r['Patenta?'] || '').toString().trim() || '—')}</td>
+          <td><span class="pat-fi-link" data-interno="${escapeHtml(r['Interno'])}" title="Ver la ficha" style="cursor:pointer; font-weight:700; color:var(--blue); text-decoration:underline dotted;">${escapeHtml(r['Interno'])}</span></td>
+          <td><b>${escapeHtml(gesQuien(r))}</b>${gesQuien(r) === 'Invitado' && isInvitado(r) ? `<div class="hint">${escapeHtml((r['Invitado'] || '').toString().trim())}</div>` : ''}</td>
+          <td>${escapeHtml((r['Cliente'] || '').toString().trim() || '—')}</td>
+          <td class="col-fecha">${(r['Fecha Arribo Certificado'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Certificado']) : '<span class="badge-entrega bad">Sin certi.</span>'}</td>
+          <td>${escapeHtml(gesCreditoTxt(r))}</td>
           <td>${etapaBadge}</td>
           <td>${dias === null ? '—' : `<span class="bomb-dias ${diasCls}">${dias}d</span>`}</td>
           <td class="col-fecha">${formatDateDisplay(r['Fecha Inicio Tramite'])}</td>
@@ -5906,6 +5919,9 @@
     renderGestoriaSection();
   });
 
+  const gesQuien = r => REG_PAT[(r['Patenta?'] || '').toString().trim().toUpperCase()] || 'Sin definir';
+  const gesCreditoTxt = r => !gesCredito(r) ? 'Sin crédito' : ((r['Fecha Liquidacion Credito'] || '').toString().trim() ? 'Liquidado ' + formatDateDisplay(r['Fecha Liquidacion Credito']) : 'Sin liquidar');
+  $('gestoriaTableBody').addEventListener('click', e => { const l = e.target.closest('.pat-fi-link'); if (l) fiAbrir(l.dataset.interno); });
   function buildGestoriaExportRows(){
     return GES_SORTED_ROWS.map(r => {
       const etapa = gesEtapaActual(r);
@@ -5913,7 +5929,12 @@
       return {
         'Marca': r['Marca'] || '',
         'Interno': r['Interno'] || '',
-        'Patenta': r['Patenta?'] || '',
+        'VIN': (r['Chasis'] || '').toString().trim(),
+        'Patenta': gesQuien(r),
+        'Invitado': isInvitado(r) ? (r['Invitado'] || '').toString().trim() : '',
+        'Cliente': r['Cliente'] || '', 'Localidad': r['Localidad'] || '', 'Vendedor': r['Vendedor'] || '', 'Canal': r['Canal'] || '',
+        'Facturacion': formatDateDisplay(r['Fecha Venta']), 'Arribo unidad': (r['Fecha Arribo Unidad'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Unidad']) : 'Sin arribar',
+        'Certificado': (r['Fecha Arribo Certificado'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Certificado']) : 'Sin certificado', 'Credito': gesCreditoTxt(r),
         'Etapa actual': etapa ? etapa.label : 'Sin iniciar',
         'Dias en etapa': dias === null ? '' : dias,
         'Inicio Tramite': formatDateDisplay(r['Fecha Inicio Tramite']),
@@ -5940,7 +5961,7 @@
   $('gesExportXlsxBtn').addEventListener('click', () => {
     const data = buildGestoriaExportRows();
     if (!data.length) return;
-    const ws = XLSX.utils.json_to_sheet(data);
+    const ws = hojaAncha(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Gestoria');
     XLSX.writeFile(wb, `gestoria_${todayStamp()}.xlsx`);
@@ -7256,6 +7277,15 @@
       <div class="brand-breakdown">${sub}</div>${ls ? `<div class="pat-motivos">${ls}</div>` : ''}</div>`;
     const quienes = a => Object.keys(REG_PAT).map(k => [REG_PAT[k], a.filter(o => o.quien === k).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join(' · ') || 'ninguno';
     const espera = a => a.length ? `promedio ${Math.round(a.reduce((x, o) => x + o.dSit, 0) / a.length)} días hábiles · ${a.filter(o => o.dSit >= 15).length} con 15 o más` : 'ninguno';
+    // Quién patenta × dónde está: siempre todos los sin patentar (no lo recorta el filtro "Patenta"); clic en la fila = filtrar
+    const P0 = D.filter(o => !o.pat), QC = REG_MOT.map(m => [{cert:'Sin certi.', cred:'Esperan crédito', obs:'Observados', gi:'En GI', listo:'Listos, sin mandar'}[m.k], o => o.donde === 'aca' && o.mot === m.k])
+      .concat([['En GE', o => o.donde === 'ge'], ['En su poder', o => o.donde === 'cliente' || o.donde === 'invitado']]).filter(c => P0.some(c[1]));
+    const qNum = n => n ? `<b>${n}</b>` : '<span style="color:var(--text-dim);">·</span>';
+    const qFila = (k, l, a) => `<tr ${k ? `data-regquien="${k}" style="cursor:pointer;${REG.pat === k ? ' outline:2px solid var(--blue); outline-offset:-2px;' : ''}" title="Clic para ver solo estos"` : 'style="border-top:2px solid var(--border);"'}><td><b>${l}</b></td><td class="num"><b>${a.length}</b> <span class="hint">${P0.length ? Math.round(a.length / P0.length * 100) : 0}%</span></td>${QC.map(c => `<td class="num">${qNum(a.filter(c[1]).length)}</td>`).join('')}</tr>`;
+    $('regQuien').innerHTML = `<div class="an-sub" style="margin:0 0 6px;">👤 Quién patenta <span class="hint" style="text-transform:none; letter-spacing:0; font-weight:400;">— facturados sin patentar y dónde está cada trámite · clic en una fila para filtrar${REG.pat ? ' · <u>clic de nuevo para ver todos</u>' : ''}</span></div>
+      <div class="table-scroll"><table class="data-table"><thead><tr><th>Patenta</th><th class="num">Sin patentar</th>${QC.map(c => `<th class="num" style="white-space:normal;">${c[0]}</th>`).join('')}</tr></thead><tbody>
+      ${Object.keys(REG_PAT).map(k => [k, P0.filter(o => o.quien === k)]).filter(x => x[1].length).map(([k, a]) => qFila(k, {MAIPU:'🏢 Maipú', CLIENTE:'🙋 Cliente', INVITADO:'🤝 Invitado', OTRO:'❔ Sin definir'}[k], a)).join('')}${qFila('', 'Total', P0)}</tbody></table></div>`;
+    $('regPat').value = REG.pat;
     $('regCards').innerHTML =
       pend('sin', '📥 Acá, sin mandar al registro', sin, 'var(--red)', 'patenta: ' + quienes(sin), REG_MOT.map(m => barra(m.l, sin.filter(o => o.mot === m.k).length, sin.length, m.k)).join(''))
       + pend('fuera', '📤 No está acá, sin patentar', fuera, 'var(--amber)', 'total de los tres cuadros que siguen', barra('🏛️ En GE', enReg.length, fuera.length) + barra('🙋 En poder del cliente', enCli.length, fuera.length) + barra('🤝 En poder del invitado', enInv.length, fuera.length))
@@ -7264,8 +7294,8 @@
       + pend('invitado', '🤝 En poder del invitado', enInv, 'var(--amber)', espera(enInv))
       + (haySig ? pend('sig', `🗓️ Patentan en ${anioSig}`, sig, 'var(--blue)', `${sig.filter(o => o.donde === 'aca').length} acá · ${sig.filter(o => o.donde !== 'aca').length} afuera · también cuentan en los otros cuadros`)
         : `<div class="pat-brand-card" style="cursor:default;"><div class="brand-name">🗓️ Patentan el año siguiente</div><div class="brand-count" style="color:var(--text-dim)">—</div><div class="brand-breakdown">falta el dato: hay que actualizar el Code.gs y volver a subir la base</div></div>`)
-      + tiempo('gi', '🏢 Tiempo de GI — gestoría interna', gi, G, linea('Sin crédito', tipo('simple'), G) + linea('Con crédito', tipo('con crédito'), G))
-      + tiempo('ge', '🏛️ Tiempo de GE — gestoría externa', ge, E, ['Córdoba', 'Otras provincias', 'Sur'].map(z => linea(z, zona(z), E)).join(''));
+      + tiempo('gi', '🏢 Tiempo de GI — solo patenta Maipú', gi, G, linea('Sin crédito', tipo('simple'), G) + linea('Con crédito', tipo('con crédito'), G))
+      + tiempo('ge', '🏛️ Tiempo de GE — solo patenta Maipú', ge, E, ['Córdoba', 'Otras provincias', 'Sur'].map(z => linea(z, zona(z), E)).join(''));
 
     // Detalle de la card elegida
     const V = {
@@ -7292,7 +7322,7 @@
     const esT = REG.vista === 'gi' || REG.vista === 'ge';
     const cols = [['Marca', x('Marca')], ['Interno', x('Interno')], ['Días', V.d]]
       .concat(esT || REG.vista === 'reg' ? [['Objetivo', o => { const m = V.max(o); return m === null ? '—' : m; }]] : [['Dónde está', situ]])
-      .concat(esT ? [] : [['Patenta', o => REG_PAT[o.quien]]])
+      .concat([['Patenta', o => REG_PAT[o.quien]]])
       .concat(esT || !haySig ? [] : [['Patenta año siguiente', o => o.sig ? 'SI' : 'NO']])
       .concat(REG.vista === 'ge' || REG.vista === 'reg' ? [['Zona', o => o.geS ? o.geS.zona : '—']] : [])
       .concat([['Cliente', x('Cliente')]])
@@ -7317,6 +7347,8 @@
 
     if (REG.ready) return; REG.ready = true;
     $('regPanel').addEventListener('click', e => {
+      const q = e.target.closest('[data-regquien]');
+      if (q){ REG.pat = REG.pat === q.dataset.regquien ? '' : q.dataset.regquien; renderRegistro(); return; }
       const m = e.target.closest('[data-regmot]'), c = e.target.closest('[data-reg]'), l = e.target.closest('.pat-fi-link');
       if (l){ fiAbrir(l.dataset.interno); return; }
       if (m){ REG.mot = REG.vista === 'sin' && REG.mot === m.dataset.regmot ? null : m.dataset.regmot; REG.vista = 'sin'; }
