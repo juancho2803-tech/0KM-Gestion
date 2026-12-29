@@ -3349,7 +3349,7 @@
     </div>
   </div>
 
-  <div class="modal-overlay" id="patExcModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:1000; align-items:center; justify-content:center;">
+  <div class="modal-overlay" id="patExcModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:1010; align-items:center; justify-content:center;">
     <div class="ag-modal">
       <h3 style="margin:0 0 4px;">⚙️ Excepción</h3>
       <div class="hint" id="patExcSub" style="margin-bottom:10px;"></div>
@@ -3784,6 +3784,17 @@
     });
   }
 
+  // ---- Permiso "🧹 Puede corregir" (por usuario, lo da un admin en Usuarios) ----
+  // Deja marcar desde la ficha: ya entregado, avería resuelta, alistado y excepciones.
+  // Se guarda en la nube: observación '__PERMISOS__' / 'depurarcfg', usuarios separados por coma.
+  const PERM_KEY = ['__PERMISOS__', 'depurarcfg'];
+  const permLista = () => ((OBSERVATIONS.get(obsKey(...PERM_KEY)) || {}).observacion || '').toString().split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const PERM_ROLES = ['admin', 'usuario', 'entregas']; // los otros roles no pueden guardar estas marcas (lo rechaza el servidor)
+  function puedeCorregir(){
+    if (!CURRENT_SESSION || !PERM_ROLES.includes(CURRENT_SESSION.role)) return false;
+    return CURRENT_SESSION.role === 'admin' || permLista().includes((CURRENT_SESSION.username || '').toLowerCase());
+  }
+
   function saveObservation(interno, seccion, fields){
     if (!interno || !obsConfigured() || !currentToken()) return Promise.reject(new Error('Backend no configurado o sesión inválida'));
     // El rol "entregas" solo puede editar la sección Contactación — el backend ya lo
@@ -3794,7 +3805,7 @@
       if (!seccion.startsWith('snapshot_')) showToast('⚠️ Tu rol (Accesorios) solo puede consultar esta sección, no modificarla.', true);
       return Promise.reject(new Error('Tu rol solo puede cargar observaciones de accesorios.'));
     }
-    if (CURRENT_SESSION && (CURRENT_SESSION.role === 'entregas' || CURRENT_SESSION.role === 'call') && seccion !== 'contactacion' && seccion !== 'contactacionfinalizado' && seccion !== 'bloqueosaldo' && seccion !== 'clienteexterno' && seccion !== 'excepcion' && seccion !== 'turnoinfo' && seccion !== 'notaentrega' && seccion !== 'alistajecfg' && seccion !== 'alistajemanual' && !seccion.startsWith('snapshot_')){
+    if (CURRENT_SESSION && (CURRENT_SESSION.role === 'entregas' || CURRENT_SESSION.role === 'call') && seccion !== 'contactacion' && seccion !== 'contactacionfinalizado' && seccion !== 'bloqueosaldo' && seccion !== 'clienteexterno' && seccion !== 'excepcion' && seccion !== 'turnoinfo' && seccion !== 'notaentrega' && seccion !== 'alistajecfg' && seccion !== 'alistajemanual' && !seccion.startsWith('snapshot_') && !(['averias', 'entregadoManual'].includes(seccion) && puedeCorregir())){
       showToast('⚠️ Tu rol (entregas) solo puede editar Contactación.', true);
       return Promise.reject(new Error('Rol sin permiso de edición para esta sección'));
     }
@@ -9244,7 +9255,7 @@
     return mot === 'ENTREGA CON UNIDAD FACTURADA' && !(row['Fecha Turno Entrega'] || '').toString().trim() && isEntregado(row);
   }
   function entregadoManual(row){
-    try { return typeof OBSERVATIONS !== 'undefined' && OBSERVATIONS.has(obsKey(row['Interno'], 'entregadoManual')); } catch(e){ return false; }
+    try { const rec = typeof OBSERVATIONS !== 'undefined' ? OBSERVATIONS.get(obsKey(row['Interno'], 'entregadoManual')) : null; return !!rec && (rec.estadoAveria || '').toString().trim().toUpperCase() !== 'NO'; } catch(e){ return false; }
   }
   function isEntregado(row){
     // Marcado a mano como entregado (ej.: unidad de otro concesionario que nunca arribó)
@@ -14097,6 +14108,9 @@
           <td style="text-align:right; white-space:nowrap;">
             <button type="button" class="page-btn" style="padding:4px 8px; font-size:12px; margin-right:4px;" data-action="changePassword" data-username="${escapeHtml(u.username)}">🔐 Password</button>
             <button type="button" class="page-btn" style="padding:4px 8px; font-size:12px;" data-action="editUser" data-username="${escapeHtml(u.username)}" data-role="${escapeHtml(u.role)}">✏️ Editar</button>
+            ${u.role === 'admin' ? '' : PERM_ROLES.includes(u.role)
+              ? (() => { const on = permLista().includes((u.username || '').toLowerCase()); return `<button type="button" class="page-btn" style="padding:4px 8px; font-size:12px; margin-left:4px; ${on ? 'border-color:var(--green); color:var(--green); font-weight:700;' : ''}" data-action="permCorregir" data-username="${escapeHtml(u.username)}" title="Marcar desde la ficha: ya entregado, avería resuelta, alistado y excepciones">🧹 ${on ? 'Puede corregir ✓' : 'Habilitar correcciones'}</button>`; })()
+              : `<span class="hint" style="margin-left:6px;" title="Para corregir tiene que tener rol Usuario o Entregas">🧹 no disponible para este rol</span>`}
           </td>
         </tr>
       `).join('');
@@ -14108,7 +14122,15 @@
           const username = btn.dataset.username;
           const role = btn.dataset.role;
           
-          if (action === 'changePassword'){
+          if (action === 'permCorregir'){
+            const l = permLista(), k = username.toLowerCase(), on = l.includes(k);
+            const nueva = on ? l.filter(x => x !== k) : l.concat(k), previo = OBSERVATIONS.get(obsKey(...PERM_KEY));
+            btn.disabled = true;
+            saveObservation(...PERM_KEY, {observacion: nueva.join(','), estadoAveria: '', fechaSolucion: ''})
+              .then(() => showToast(on ? `${username} ya no puede corregir` : `✅ ${username} ya puede corregir desde la ficha`))
+              .catch(() => { if (previo) OBSERVATIONS.set(obsKey(...PERM_KEY), previo); else OBSERVATIONS.delete(obsKey(...PERM_KEY)); })
+              .then(() => renderUsuariosTable(users));
+          } else if (action === 'changePassword'){
             $('changePasswordTarget').textContent = `Usuario: ${username}`;
             $('changePasswordNew').value = '';
             $('changePasswordConfirm').value = '';
@@ -16070,6 +16092,46 @@
     const c = t.conf ? '76,141,255' : '245,158,11', col = t.conf ? 'var(--blue)' : '#f59e0b';
     return `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(${c},.15); color:${col}; border:1px solid ${col};" title="${escapeHtml(t.nota)}">📅 ${t.conf ? 'Turno de entrega' : t.estado === 'ofrecido' ? 'Turno ofrecido (sin confirmar)' : 'Turno reservado (sin confirmar)'}: ${entFmt(t.f)}${t.hora ? ' · ' + escapeHtml(t.hora) : ''}${t.ent ? ' · ' + escapeHtml(t.ent) : ''} (${t.cuando})</span>${t.difiere ? `<span class="hint" style="color:var(--amber);">⚠️ la base dice ${entFmt(t.fb)}</span>` : ''}`;
   }
+  // ---- 🧹 Corregir: marcas a mano cuando la base quedó atrasada (usuarios habilitados) ----
+  function fiCorregirHtml(r){
+    if (!puedeCorregir()) return '';
+    const i = fiTxt(r, 'Interno'), b = (k, t, title) => `<button type="button" class="page-btn" data-corr="${k}" data-interno="${escapeHtml(i)}" title="${title}">${t}</button>`;
+    const btns = [], hechas = [];
+    if (entregadoManual(r)){
+      const rec = OBSERVATIONS.get(obsKey(r['Interno'], 'entregadoManual')) || {};
+      hechas.push(`🚗 ${escapeHtml(rec.observacion || 'Marcado como entregado')} ${b('entDes', '↩️ Deshacer', 'Vuelve a contar como pendiente')}`);
+    } else if (!isEntregado(r)) btns.push(b('ent', '🚗 Ya se entregó', 'Sale de todos los pendientes'));
+    if (hasAveria(r)) btns.push(b('av', '🔧 Avería resuelta', 'Deja de figurar con avería abierta'));
+    else if (fiTxt(r, 'Averia?').toUpperCase() === 'SI' && averiaCerradaApp(r)) hechas.push(`🔧 Avería marcada como resuelta ${b('avDes', '↩️ Deshacer', 'Vuelve a figurar con avería abierta')}`);
+    if (r.__alistManual) hechas.push(`🧹 Marcado como alistado (${escapeHtml(fiTxt(r, 'Fecha Alistaje'))}) ${b('alDes', '↩️ Deshacer', 'Vuelve a figurar sin alistar')}`);
+    else if (!isAlistado(r) && !isEntregado(r) && fiTxt(r, 'Fecha Arribo Unidad')) btns.push(b('al', '🧹 Ya está alistado', 'Pide la fecha en que se alistó'));
+    if (categorize(r) === 'Patentado' && !isEntregado(r)) btns.push(`<button type="button" class="page-btn pat-exc-btn" data-interno="${escapeHtml(i)}" title="Accesorios instalados, carpeta en GEAC, ubicación, etc.">⚙️ Otra corrección</button>`);
+    if (!btns.length && !hechas.length) return '';
+    return `<div style="margin-top:12px; border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface-2);">
+      <div class="an-sub" style="margin:0 0 6px;">🧹 Corregir <span class="hint" style="text-transform:none; letter-spacing:0; font-weight:400;">— si la base quedó atrasada. Se ve en todas las PC y queda en Auditoría</span></div>
+      ${btns.length ? `<div style="display:flex; gap:8px; flex-wrap:wrap;">${btns.join('')}</div>` : ''}
+      ${hechas.map(h => `<div style="font-size:12.5px; margin-top:6px;">${h}</div>`).join('')}</div>`;
+  }
+  function fiCorregir(k, interno){
+    const r = ALL_ROWS.find(x => fiTxt(x, 'Interno') === interno); if (!r || !puedeCorregir()) return;
+    const hoy = entFmt(new Date()), quien = (CURRENT_SESSION && CURRENT_SESSION.username) || '';
+    const redibujar = () => {
+      [renderPatentadosSection, renderAveriasSection, renderAccesoriosSection, renderLeBombSection, renderResumenSection, renderFueraDQSection, renderClienteExternoSection, renderContactacionSection, renderAgendaSection, renderReservados, renderStockSection, renderAlistajeGest]
+        .forEach(f => { try { f(); } catch(e){ console.error(e); } });
+      if ($('fiModal').style.display === 'flex') $('fiBody').innerHTML = fiRender(r);
+    };
+    if (k === 'al' || k === 'alDes'){ algMarcarAlistado(interno, k === 'al'); redibujar(); return; }
+    const C = {
+      ent:    ['entregadoManual', `¿El interno ${interno} (${fiTxt(r, 'Cliente') || 'sin cliente'}) ya se entregó?\nSale de todos los pendientes.`, {observacion: `Marcado como entregado por ${quien} el ${hoy}`, estadoAveria: '', fechaSolucion: hoy}, 'marcado como entregado'],
+      entDes: ['entregadoManual', `¿Deshacer la marca de entregado del interno ${interno}?`, {observacion: `Marca deshecha por ${quien} el ${hoy}`, estadoAveria: 'NO', fechaSolucion: hoy}, 'vuelve a figurar según la base'],
+      av:     ['averias', `¿La avería del interno ${interno} está resuelta?${fiTxt(r, 'Descripcion Averia') ? '\n' + fiTxt(r, 'Descripcion Averia') : ''}`, {estadoAveria: 'Reparada', fechaActualizacion: hoy}, 'sin avería pendiente'],
+      avDes:  ['averias', `¿Volver a abrir la avería del interno ${interno}?`, {estadoAveria: '', fechaActualizacion: hoy}, 'vuelve a figurar con avería']
+    }[k];
+    if (!C || !confirm(C[1])) return;
+    const key = obsKey(interno, C[0]), previo = OBSERVATIONS.get(key);
+    const p = saveObservation(interno, C[0], C[2]); redibujar();
+    p.then(() => showToast(`✅ ${interno} ${C[3]}`)).catch(() => { if (previo) OBSERVATIONS.set(key, previo); else OBSERVATIONS.delete(key); redibujar(); });
+  }
   function fiRender(r){
     const i = fiTxt(r, 'Interno'), mk = fiTxt(r, 'Marca').toUpperCase();
     const ent = fiEntregaRazon(r);
@@ -16189,6 +16251,7 @@
             : `<div style="white-space:pre-wrap; font-size:13px;">${escapeHtml(txt)}</div>`}
         </div>`;
       })()}
+      ${fiCorregirHtml(r)}
       ${fiEncuesta(r)}
       ${an.length ? `<div class="an-sub" style="margin-top:12px;">⚠️ Qué surge en el proceso</div><ul class="fi-an">${an.map(([lv, t]) => `<li style="color:${col[lv]}">${ico[lv]} ${escapeHtml(t)}</li>`).join('')}</ul>`
         : '<div class="ag-info ok" style="margin-top:12px;">✅ No se detectan anomalías en el circuito</div>'}
@@ -16249,6 +16312,7 @@
     $('fiInput').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.value.trim()) fiAbrir(e.target.value); });
     $('fiBtn').addEventListener('click', () => { if ($('fiInput').value.trim()) fiAbrir($('fiInput').value); });
     $('fiBody').addEventListener('click', e => { const x = e.target.closest('.fi-res'); if (x) $('fiBody').innerHTML = fiRender(fiBuscar(x.dataset.interno)[0]); });
+    $('fiBody').addEventListener('click', e => { const b = e.target.closest('[data-corr]'); if (b) fiCorregir(b.dataset.corr, b.dataset.interno); });
     $('fiBody').addEventListener('click', e => {
       if (!e.target.closest('#fiNotaSave')) return;
       const ta = $('fiNotaTxt'); if (!ta) return;
@@ -16419,6 +16483,7 @@
       .then(() => showToast(quitar ? '✓ Excepción quitada' : '✓ Excepción guardada')).catch(() => {});
     $('patExcModal').style.display = 'none';
     try { renderPatentadosSection(); } catch(e){}
+    try { if ($('fiModal').style.display === 'flex'){ const fr = ALL_ROWS.find(x => fiTxt(x, 'Interno') === patExcInterno); if (fr) $('fiBody').innerHTML = fiRender(fr); } } catch(e){}
     try { renderContactacionSection(); } catch(e){}
     try { renderAgendaSection(); } catch(e){}
   }
