@@ -4140,7 +4140,7 @@
     const pat4Rows = ALL_ROWS.filter(r => {
       const marca = (r['Marca'] || '').toString().trim().toUpperCase();
       return CAR_BRANDS.includes(marca) && categorize(r) === 'Patentado' && resPassesFilters(r)
-        && !isEntregado(r) && !tieneTurnoEntregaDado(r);
+        && !isEntregado(r) && !tieneTurnoEntregaDado(r) && !entregaUsados(r);
     });
     const averiaRows = ALL_ROWS.filter(r => hasAveria(r) && !isEntregado(r) && !tieneTurnoEntregaDado(r) && resPassesFilters(r));
     const prioCounts = {critico:0, peligro:0, advertencia:0, leve:0};
@@ -5265,7 +5265,8 @@
     {k:'credito', t:'💳 Crédito sin liquidar', c:'var(--amber)', f:r => stkTxt(r, 'Credito?').toUpperCase() === 'SI' && !stkTxt(r, 'Fecha Liquidacion Credito')},
     {k:'acc',     t:'🎒 Accesorios pendientes', c:'var(--amber)', f:r => tieneAccesorios(r) && !accesoriosListos(r)},
     {k:'propia',  t:'🚗 Unidades propias / demo', c:'#f59e0b', f:r => esUnidadPropia(r)},
-    {k:'patsinturno', t:'📅 Patentados sin turno', c:'var(--blue)', f:r => categorize(r) === 'Patentado' && !esUnidadPropia(r) && !tieneTurnoEntregaDado(r) && !agTurnoPendienteSistema(r)},
+    {k:'okpat',   t:'🏷️ 0km patentados vendidos (Usados)', c:'#f59e0b', f:r => entregaUsados(r) && !esUnidadPropia(r)},
+    {k:'patsinturno', t:'📅 Patentados sin turno', c:'var(--blue)', f:r => categorize(r) === 'Patentado' && !esUnidadPropia(r) && !entregaUsados(r) && !tieneTurnoEntregaDado(r) && !agTurnoPendienteSistema(r)},
     {k:'turno',   t:'✅ Con turno de entrega', c:'var(--green)', f:r => tieneTurnoEntregaDado(r) || !!agTurnoPendienteSistema(r)},
     {k:'usado',   t:'🚗 Con usado en la operación', c:'var(--orange)', f:r => esUsado(r)},
     {k:'mas30',   t:'⏳ Más de 30 días en su estado', c:'var(--red)', f:r => { const d = stkDias(r); return d !== null && d > 30; }}
@@ -8397,7 +8398,7 @@
       });
     }
 
-    const pendientes = autos.filter(r => categorize(r) === 'Patentado' && !isEntregado(r));
+    const pendientes = autos.filter(r => categorize(r) === 'Patentado' && !isEntregado(r) && !entregaUsados(r));
     const conTurno = pendientes.filter(r => (r['Fecha Turno Entrega'] || '').toString().trim() !== '');
     const sinTurno = pendientes.filter(r => (r['Fecha Turno Entrega'] || '').toString().trim() === '');
 
@@ -8694,7 +8695,7 @@
   });
 
   function renderLeBombSection(){
-    const autos = ALL_ROWS.filter(r => CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) && !isEntregado(r) && bombPassesFilters(r));
+    const autos = ALL_ROWS.filter(r => CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) && !isEntregado(r) && !entregaUsados(r) && bombPassesFilters(r));
 
     function diasTexto(dias){
       if (dias === null || dias === undefined) return '—';
@@ -9020,7 +9021,14 @@
     return rows.concat(extra);
   }
   // Unidad propia / demo: compra "Propio" patentada a nombre de Maipú, sin venta a un cliente.
-  // No es un pendiente de entrega (no hay cliente esperando). Si después se vende ("Venta 0K patentado"), vuelve a contar normal.
+  // No es un pendiente de entrega (no hay cliente esperando). Si después se vende ("Venta 0K patentado"), ver entregaUsados().
+  // 0km patentado: auto patentado a nombre de Maipú que después vende y entrega el circuito de Usados. No es un
+  // pendiente de Entregas, salvo que le den turno (en la base o en la Agenda): ahí sí lo entrega este equipo.
+  function entregaUsados(r){
+    const t = c => (r[c] || '').toString().trim().toUpperCase();
+    if (!t('Fecha Patentamiento') || !(t('Situacion') === '0KM PATENTADO' || t('Tipo Operacion') === 'VENTA 0K PATENTADO')) return false;
+    return !tieneTurnoEntregaDado(r) && !agTurnoPendienteSistema(r) && !entregadoManual(r);
+  }
   function esUnidadPropia(r){
     const tc = (r['Tipo Compra Stock'] || '').toString().trim().toUpperCase();
     return (tc === 'PROPIO' || tc === 'PLAN PROPIO') && !!(r['Fecha Patentamiento'] || '').toString().trim() && !(r['Fecha Venta'] || '').toString().trim();
@@ -9265,7 +9273,7 @@
   //   'viejo' = vendido y patentado hace más de un año, sin aviso de entrega
   // Con un turno de entrega a futuro sigue pendiente. No se sabe la fecha real de salida: no suma en entregas por mes.
   const SALIDA_DIAS = 365;
-  const SALIDA_LBL = {usado: 'Reingresó como usado después de vendido', viejo: 'Vendido y patentado hace más de un año, sin aviso de entrega'};
+  const SALIDA_LBL = {usado: 'Reingresó como usado después de vendido', viejo: 'Vendido y patentado hace más de un año, sin aviso de entrega', okpat: '0km patentado: lo entrega Usados (sin turno en Entregas)'};
   function salidaInferida(row){
     const t = c => (row[c] || '').toString().trim();
     const fv = t('Fecha Venta') && parseDateFlexible(row['Fecha Venta']), fp = t('Fecha Patentamiento') && parseDateFlexible(row['Fecha Patentamiento']);
@@ -9285,15 +9293,20 @@
     if (ENTREGA_MOTIVOS.includes((row['Motivo Cambio Ubicacion'] || '').toString().trim().toUpperCase()) || (row['Fecha Turno Entrega'] || '').toString().trim()) return null;
     return salidaInferida(row);
   }
+  // Motivo por el que un patentado no cuenta como pendiente de Entregas (para el aviso, su Excel y la ficha)
+  function motivoNoPendiente(row){
+    const s = soloInferido(row); if (s) return s;
+    return !isEntregado(row) && entregaUsados(row) && !esUnidadPropia(row) ? 'okpat' : null;
+  }
   function salidaInferidaExcel(){
     const t = (r, c) => (r[c] || '').toString().trim();
-    const rows = ALL_ROWS.filter(r => CAR_BRANDS.includes(t(r, 'Marca').toUpperCase()) && soloInferido(r));
+    const rows = ALL_ROWS.filter(r => CAR_BRANDS.includes(t(r, 'Marca').toUpperCase()) && motivoNoPendiente(r));
     if (!rows.length){ showToast('No hay autos en esta situación'); return; }
     const data = rows.map(r => ({'Marca': t(r, 'Marca'), 'Interno': t(r, 'Interno'), 'VIN': t(r, 'Chasis'), 'Dominio': t(r, 'Dominio'), 'Modelo': t(r, 'Modelo'), 'Cliente': t(r, 'Cliente'), 'Vendedor': t(r, 'Vendedor'),
-      'Por que no cuenta como pendiente': SALIDA_LBL[soloInferido(r)], 'Fecha Venta': formatDateDisplay(r['Fecha Venta']), 'Fecha Patentamiento': formatDateDisplay(r['Fecha Patentamiento']),
+      'Por que no cuenta como pendiente': SALIDA_LBL[motivoNoPendiente(r)], 'Fecha Venta': formatDateDisplay(r['Fecha Venta']), 'Fecha Patentamiento': formatDateDisplay(r['Fecha Patentamiento']),
       'Situacion': t(r, 'Situacion'), 'Ubicacion': t(r, 'Ubicacion'), 'Ultimo movimiento': t(r, 'Motivo Cambio Ubicacion'), 'Fecha ultimo movimiento': t(r, 'Fecha Ubicacion') ? formatDateDisplay(r['Fecha Ubicacion']) : ''}));
     const ws = XLSX.utils.json_to_sheet(data); ws['!cols'] = Object.keys(data[0]).map(k => ({wch: Math.min(45, Math.max(k.length + 2, ...data.map(d => d[k].length + 1)))}));
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ya salieron'); XLSX.writeFile(wb, `ya_salieron_a_revisar_${todayStamp()}.xlsx`);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'No pendientes'); XLSX.writeFile(wb, `no_cuentan_como_pendientes_${todayStamp()}.xlsx`);
   }
 
   // Igual que isEntregado(), pero devuelve LA FECHA en que se considera entregado (no solo
@@ -12523,16 +12536,17 @@
   function renderPatentadosSection(){
     const baseRows = ALL_ROWS.filter(r => {
       const marca = (r['Marca'] || '').toString().trim().toUpperCase();
-      return CAR_BRANDS.includes(marca) && categorize(r) === (PAT_MODO === 'fac' ? 'Facturado' : 'Patentado') && !isEntregado(r) && !esUnidadPropia(r);
+      return CAR_BRANDS.includes(marca) && categorize(r) === (PAT_MODO === 'fac' ? 'Facturado' : 'Patentado') && !isEntregado(r) && !esUnidadPropia(r) && !entregaUsados(r);
     });
     const FAC = PAT_MODO === 'fac';
     $('patTitulo').textContent = FAC ? '🧾 Facturados' : '✅ Patentados';
     $('patHint').textContent = FAC
       ? 'Audi · Volkswagen · Ford · Chevrolet — facturados sin patentar, pendientes de entregar. "Listo" = cumple todo lo de entrega salvo el dominio; el plazo es el SLA de patentamiento (zona / crédito).'
       : 'Audi · Volkswagen · Ford · Chevrolet — solo pendientes de entregar (incluye turnos futuros)';
-    const nInf = FAC ? 0 : ALL_ROWS.filter(r => CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) && soloInferido(r)).length;
-    $('patInferidos').style.display = nInf ? '' : 'none';
-    $('patInferidos').innerHTML = nInf ? `🚪 <b>${nInf}</b> ${nInf === 1 ? 'auto no se cuenta' : 'autos no se cuentan'} como pendiente porque ya ${nInf === 1 ? 'salió' : 'salieron'} (reingreso como usado, o vendido y patentado hace más de un año) · <button type="button" class="page-btn" style="font-size:12px; padding:3px 9px;" data-inf-xlsx="1">⬇️ Ver en Excel</button>` : '';
+    const noP = FAC ? [] : ALL_ROWS.filter(r => CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase())).map(motivoNoPendiente).filter(Boolean);
+    const nUs = noP.filter(k => k === 'okpat').length, nInf = noP.length - nUs;
+    $('patInferidos').style.display = noP.length ? '' : 'none';
+    $('patInferidos').innerHTML = noP.length ? `🚪 <b>No cuentan como pendientes:</b> ${[nUs && `<b>${nUs}</b> 0km patentado${nUs === 1 ? '' : 's'} que entrega Usados (sin turno)`, nInf && `<b>${nInf}</b> que ya ${nInf === 1 ? 'salió' : 'salieron'} (reingreso como usado, o más de un año de vendido y patentado)`].filter(Boolean).join(' · ')} <button type="button" class="page-btn" style="font-size:12px; padding:3px 9px;" data-inf-xlsx="1">⬇️ Ver en Excel</button>` : '';
     $('patThFecha').textContent = FAC ? 'Fecha facturación' : 'Fecha patentamiento';
     $('patThDias').textContent = FAC ? 'Días desde facturación' : 'Días desde patentamiento';
     $('patThDominio').textContent = FAC ? 'Patent. estimado (SLA)' : 'Con dominio';
@@ -15404,7 +15418,7 @@
     // Pendientes OK sin turno en la agenda (de hoy en adelante)
     const conTurno = new Set(Object.keys(cuenta));
     const base = ALL_ROWS.filter(r => agMarcaOk(r)
-        && categorize(r) === 'Patentado' && !isEntregado(r) && !tieneTurnoEntregaDado(r) && !conTurno.has((r['Interno'] || '').toString().trim()))
+        && categorize(r) === 'Patentado' && !isEntregado(r) && !esUnidadPropia(r) && !entregaUsados(r) && !tieneTurnoEntregaDado(r) && !conTurno.has((r['Interno'] || '').toString().trim()))
       .sort((a,b) => (parseDateFlexible(a['Fecha Patentamiento']) || 0) - (parseDateFlexible(b['Fecha Patentamiento']) || 0));
     const pendOk = base.filter(r => isOkParaTurno(r)), pendNo = base.filter(r => !isOkParaTurno(r));
     const pend = AG.pendTab === 'nook' ? pendNo : pendOk;
@@ -16139,6 +16153,7 @@
         ${fiTurnoBadge(r)}
         ${unidadNoPaga(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(255,92,77,.14); color:var(--red); border:1px solid var(--red);" title="Compra de Maipú sin Fecha Pago Fab en la base">💰 Unidad no paga</span>` : ''}
         ${esUnidadPropia(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(245,158,11,.16); color:#f59e0b; border:1px solid rgba(245,158,11,.45);" title="Compra propia patentada a nombre de Maipú, sin venta a cliente: no cuenta como pendiente de entrega">🚗 Unidad propia / demo</span>` : ''}
+        ${entregaUsados(r) && !esUnidadPropia(r) && !ent ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(245,158,11,.16); color:#f59e0b; border:1px solid rgba(245,158,11,.45);" title="No cuenta como pendiente de Entregas. Si se le da turno, vuelve a contar.">🏷️ 0km patentado · lo entrega Usados</span>` : ''}
         ${r.__comp ? `<span class="hint" style="padding:3px 10px; border-radius:14px; border:1px dashed var(--border); font-size:12px;" title="Este auto no viene en la base diaria (por fecha de pedido); sale de la base por fecha de arribo">🚛 de la base por arribo</span>` : ''}
         ${entregaVendedor(r) ? `<span style="display:inline-block; padding:4px 10px; border-radius:14px; font-weight:700; font-size:12.5px; background:rgba(56,189,248,.16); color:#38bdf8; border:1px solid rgba(56,189,248,.45);">🧑‍💼 Entrega gestionada por vendedor</span>` : ''}
         ${isInvitado(r)
