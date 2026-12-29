@@ -2574,11 +2574,12 @@
         <div class="panel" id="regPanel" style="margin-bottom:18px;">
           <div class="panel-head">
             <h3>🏛️ Gestoría: de la factura al registro</h3>
-            <div class="hint">Solo patenta Maipú, en días hábiles. <b>GI</b>: desde que tiene todo para arrancar (factura, certificado y crédito liquidado, lo último) hasta Listo GI. <b>GE</b>: desde que se entrega el trámite al gestor externo (= se mandó al registro) hasta el patentamiento.</div>
+            <div class="hint">Facturados sin patentar: los que están acá y los que ya salieron (GE, cliente o invitado). Tiempos en días hábiles, solo lo que patenta Maipú. <b>GI</b>: desde que tiene todo para arrancar (factura, certificado y crédito liquidado, lo último) hasta Listo GI. <b>GE</b>: desde que se entrega el trámite al gestor externo (= se mandó al registro) hasta el patentamiento.</div>
           </div>
           <div class="filter-row" style="margin-bottom:14px;">
             <div class="pill-group"><span class="pill-group-label">GI / GE / Registro · Marca</span><div class="pill-list" id="regBrandList"></div></div>
             <select class="month-select" id="regCanal"></select>
+            <select class="month-select" id="regPat" title="Aplica a los pendientes. Los tiempos de GI y GE son siempre de Maipú."><option value="">Patenta: todos</option><option value="MAIPU">Patenta Maipú</option><option value="CLIENTE">Patenta el cliente</option><option value="INVITADO">Patenta el invitado</option><option value="OTRO">Sin definir</option></select>
             <select class="month-select" id="regMes" title="Aplica a los tiempos de GI y GE. Los pendientes se muestran siempre todos."></select>
           </div>
           <div class="patentados-kpis" id="regCards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 330px), 1fr));"></div>
@@ -3865,7 +3866,8 @@
     'Ultima Ubicacion','Ultima Ubi Dique','Ultima Ubi Fila','Ultima Ubi Columna','Fecha Pedido','Situacion','Nro. Operacion',
     'Nro. Documento','Importe Venta Unidad','Personeria','Sucursal','Email',
     'Sobre?','Kit de Seguridad?','Matafuego?','Alfombras?',
-    'Fecha Encuesta','Estado Encuesta','Satisfaccion General','Recomend. Conces.','Respuesta NPS Ford'
+    'Fecha Encuesta','Estado Encuesta','Satisfaccion General','Recomend. Conces.','Respuesta NPS Ford',
+    'Patenta Anio Siguiente'
   ];
 
   function buildBaseSyncRows(rows){
@@ -7166,30 +7168,42 @@
   
   // ---------- Aceleración › GEAC: tiempos de GI y GE + trámites que todavía no se mandaron al registro ----------
   // "Mandado al registro" = Fecha Entrega Tramite GE (o, si falta, trámite finalizado / patentado).
-  const REG = {exBrand: new Set(), canal: '', mes: 'u3', vista: 'sin', mot: null, det: [], ready: false};
+  const REG = {exBrand: new Set(), canal: '', pat: '', mes: 'u3', vista: 'sin', mot: null, det: [], ready: false};
   const REG_MOT = [
     {k:'cert', l:'📄 Esperan el certificado'}, {k:'cred', l:'💳 Esperan la liquidación del crédito'}, {k:'obs', l:'⚠️ Observados sin arreglar'},
     {k:'gi', l:'🏢 En gestoría interna, sin terminar'}, {k:'listo', l:'✅ Listos en GI, falta mandarlos'}
   ];
   const REG_BK = [['0 días',0,0,'#4ade80'],['1 día',1,1,'#22c55e'],['2 días',2,2,'#16a34a'],['3-4 días',3,4,'#fbb024'],['5-7 días',5,7,'#ff8c42'],['8-14 días',8,14,'#ff5c4d'],['15+ días',15,1e9,'#991b1b']];
+  // Dónde está cada facturado sin patentar:
+  //   Maipú: acá hasta que se entrega el trámite a GE; después, en GE.
+  //   Cliente / invitado: acá mientras falte el certificado o la liquidación del crédito; con todo, en poder de ellos.
+  //   ("Fecha Gestoria" no sirve para saber cuándo se les entregó: en la base es siempre la fecha de factura.)
+  const REG_PAT = {MAIPU: 'Maipú', CLIENTE: 'Cliente', INVITADO: 'Invitado', OTRO: 'Sin definir'};
   function regDatos(r){
     const t = c => (r[c] || '').toString().trim(), hoy = new Date(); hoy.setHours(0,0,0,0);
-    const fv = gesD(r, 'Fecha Venta'), pat = gesD(r, 'Fecha Patentamiento'), ge = gesD(r, 'Fecha Entrega Tramite GE'), listo = gesD(r, 'Fecha Listo GI');
-    const o = {r, fv, pat, ge, listo, gi: gesSlaGI(r), geS: gesSlaGE(r), dFac: diasHabilesSLA(fv, hoy)};
-    o.sinEnviar = !pat && !ge && !gesD(r, 'Fecha Fin Tramite');
-    o.enReg = !pat && !!ge;
-    if (o.sinEnviar){
-      o.mot = gesObservadoSinArreglar(r) ? 'obs' : listo ? 'listo' : !gesD(r, 'Fecha Arribo Certificado') ? 'cert'
-        : gesCredito(r) && !gesD(r, 'Fecha Liquidacion Credito') ? 'cred' : 'gi';
+    const fv = gesD(r, 'Fecha Venta'), pat = gesD(r, 'Fecha Patentamiento'), ge = gesD(r, 'Fecha Entrega Tramite GE');
+    const pt = t('Patenta?').toUpperCase(), o = {r, fv, pat, quien: REG_PAT[pt] ? pt : 'OTRO', sig: t('Patenta Anio Siguiente').toUpperCase() === 'SI'};
+    if (o.quien === 'MAIPU'){ o.gi = gesSlaGI(r); o.geS = gesSlaGE(r); }
+    if (pat) return o;
+    const listo = gesD(r, 'Fecha Listo GI'), cert = gesD(r, 'Fecha Arribo Certificado'), liq = gesD(r, 'Fecha Liquidacion Credito'), cred = gesCredito(r);
+    if (!o.gi) o.gi = gesSlaGI(r);
+    o.dFac = diasHabilesSLA(fv, hoy);
+    const todo = [fv, cert, cred ? liq : null].filter(Boolean).reduce((a, b) => b > a ? b : a, fv);
+    const tercero = o.quien === 'CLIENTE' || o.quien === 'INVITADO';
+    if (ge || gesD(r, 'Fecha Fin Tramite')){ o.donde = 'ge'; o.dSit = diasHabilesSLA(ge || gesD(r, 'Fecha Fin Tramite'), hoy); }
+    else if (tercero && cert && (!cred || liq)){ o.donde = o.quien.toLowerCase(); o.dSit = diasHabilesSLA(todo, hoy); }
+    else {
+      o.donde = 'aca';
+      o.mot = gesObservadoSinArreglar(r) ? 'obs' : listo ? 'listo' : !cert ? 'cert' : cred && !liq ? 'cred' : 'gi';
       // Hace cuánto está en esa situación: listo → desde Listo GI; en GI → desde que tuvo todo; si espera algo → desde la factura
-      o.dSit = o.mot === 'listo' ? diasHabilesSLA(listo, hoy) : (o.mot === 'gi' && o.gi ? o.gi.dh : o.dFac);
+      o.dSit = o.mot === 'listo' ? diasHabilesSLA(listo, hoy) : o.mot === 'gi' ? diasHabilesSLA(todo, hoy) : o.dFac;
     }
     return o;
   }
   function renderRegistro(){
     if (!$('regCards')) return;
     const t = (r, c) => (r[c] || '').toString().trim();
-    const univ = ALL_ROWS.filter(r => CAR_BRANDS.includes(t(r, 'Marca').toUpperCase()) && gesEsMaipu(r) && t(r, 'Fecha Venta') && !esUnidadPropia(r));
+    const univ = ALL_ROWS.filter(r => CAR_BRANDS.includes(t(r, 'Marca').toUpperCase()) && t(r, 'Fecha Venta') && !esUnidadPropia(r));
     const mk = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const mesLbl = k => { const [y, m] = k.split('-').map(Number); const x = new Date(y, m - 1, 1).toLocaleDateString('es-AR', {month:'long', year:'numeric'}); return x.charAt(0).toUpperCase() + x.slice(1); };
     const marcas = [...new Set(univ.map(r => t(r, 'Marca').toUpperCase()))].sort();
@@ -7206,8 +7220,12 @@
     const u3 = new Set(meses.slice(0, 3));
     const enMes = o => REG.mes === 'todos' || (REG.mes === 'u3' ? u3.has(mk(o.fv)) : mk(o.fv) === REG.mes);
     const hecho = x => x && (x.estado === 'cumplido' || x.estado === 'tarde');
-    const gi = D.filter(o => enMes(o) && hecho(o.gi)), ge = D.filter(o => enMes(o) && o.pat && hecho(o.geS));
-    const sin = D.filter(o => o.sinEnviar), enReg = D.filter(o => o.enReg);
+    const M = D.filter(o => o.quien === 'MAIPU' && enMes(o));
+    const gi = M.filter(o => hecho(o.gi)), ge = M.filter(o => o.pat && hecho(o.geS));
+    const P = D.filter(o => !o.pat && (!REG.pat || o.quien === REG.pat));
+    const sin = P.filter(o => o.donde === 'aca'), enReg = P.filter(o => o.donde === 'ge'), enCli = P.filter(o => o.donde === 'cliente'), enInv = P.filter(o => o.donde === 'invitado');
+    const fuera = P.filter(o => o.donde !== 'aca'), sig = P.filter(o => o.sig), haySig = univ.some(r => t(r, 'Patenta Anio Siguiente'));
+    const anioSig = Math.max(...sig.map(o => o.fv.getFullYear()), new Date().getMonth() === 0 && !sig.length ? new Date().getFullYear() - 1 : sig.length ? 0 : new Date().getFullYear()) + 1;
     if (REG.mot && !sin.some(o => o.mot === REG.mot)) REG.mot = null; // el motivo elegido quedó en cero con los filtros
     const prom = (a, f) => a.length ? (a.reduce((x, o) => x + f(o).dh, 0) / a.length).toFixed(1).replace('.', ',') : '—';
     const pct = (a, f) => a.length ? Math.round(a.filter(o => f(o).estado === 'cumplido').length / a.length * 100) : 0;
@@ -7219,23 +7237,33 @@
       <div class="pat-motivos">${ls}</div></div>`;
     const zona = z => ge.filter(o => o.geS.zona === z), tipo = x => gi.filter(o => o.gi.tipo === x);
     const venc = enReg.filter(o => o.geS && o.geS.estado === 'vencido').length;
+    const barra = (l, n, tot, attr) => n ? `<div class="pat-motivo ${attr && REG.vista === 'sin' && REG.mot === attr ? 'active' : ''}" ${attr ? `data-regmot="${attr}" title="Clic para ver solo estos"` : 'style="cursor:inherit;"'}><span class="pm-label">${l}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(n / tot * 100))}%;"></span></span><span class="pm-n">${n}</span></div>` : '';
+    const pend = (v, tit, a, color, sub, ls) => `<div class="pat-brand-card ${REG.vista === v ? 'active' : ''}" data-reg="${v}" title="Clic para ver el detalle">
+      <div class="brand-name">${tit}</div><div class="brand-count" style="color:${color}">${a.length.toLocaleString('es-AR')}</div>
+      <div class="brand-breakdown">${sub}</div>${ls ? `<div class="pat-motivos">${ls}</div>` : ''}</div>`;
+    const quienes = a => Object.keys(REG_PAT).map(k => [REG_PAT[k], a.filter(o => o.quien === k).length]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`).join(' · ') || 'ninguno';
+    const espera = a => a.length ? `promedio ${Math.round(a.reduce((x, o) => x + o.dSit, 0) / a.length)} días hábiles · ${a.filter(o => o.dSit >= 15).length} con 15 o más` : 'ninguno';
     $('regCards').innerHTML =
-      `<div class="pat-brand-card ${REG.vista === 'sin' ? 'active' : ''}" data-reg="sin" title="Clic para ver el detalle">
-        <div class="brand-name">📥 Acá, sin mandar al registro</div><div class="brand-count" style="color:var(--red)">${sin.length.toLocaleString('es-AR')}</div>
-        <div class="brand-breakdown">facturados que todavía no salieron a GE</div>
-        <div class="pat-motivos">${REG_MOT.map(m => { const n = sin.filter(o => o.mot === m.k).length; return n ? `<div class="pat-motivo ${REG.vista === 'sin' && REG.mot === m.k ? 'active' : ''}" data-regmot="${m.k}" title="Clic para ver solo estos"><span class="pm-label">${m.l}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(n / sin.length * 100))}%;"></span></span><span class="pm-n">${n}</span></div>` : ''; }).join('')}</div></div>`
-      + tiempo('gi', '🏢 GI — gestoría interna', gi, G, linea('Sin crédito', tipo('simple'), G) + linea('Con crédito', tipo('con crédito'), G))
-      + tiempo('ge', '🏛️ GE — gestoría externa', ge, E, ['Córdoba', 'Otras provincias', 'Sur'].map(z => linea(z, zona(z), E)).join(''))
-      + `<div class="pat-brand-card ${REG.vista === 'reg' ? 'active' : ''}" data-reg="reg" title="Clic para ver el detalle">
-        <div class="brand-name">📤 En el registro, sin patentar</div><div class="brand-count" style="color:var(--amber)">${enReg.length.toLocaleString('es-AR')}</div>
-        <div class="brand-breakdown">${venc} pasados del objetivo · ${enReg.length - venc} en plazo</div></div>`;
+      pend('sin', '📥 Acá, sin mandar al registro', sin, 'var(--red)', 'patenta: ' + quienes(sin), REG_MOT.map(m => barra(m.l, sin.filter(o => o.mot === m.k).length, sin.length, m.k)).join(''))
+      + pend('fuera', '📤 No está acá, sin patentar', fuera, 'var(--amber)', 'total de los tres cuadros que siguen', barra('🏛️ En GE', enReg.length, fuera.length) + barra('🙋 En poder del cliente', enCli.length, fuera.length) + barra('🤝 En poder del invitado', enInv.length, fuera.length))
+      + pend('reg', '🏛️ En GE', enReg, 'var(--amber)', `${venc} pasados del objetivo · ${enReg.filter(o => o.geS && o.geS.estado !== 'vencido').length} en plazo`)
+      + pend('cliente', '🙋 En poder del cliente', enCli, 'var(--amber)', espera(enCli))
+      + pend('invitado', '🤝 En poder del invitado', enInv, 'var(--amber)', espera(enInv))
+      + (haySig ? pend('sig', `🗓️ Patentan en ${anioSig}`, sig, 'var(--blue)', `${sig.filter(o => o.donde === 'aca').length} acá · ${sig.filter(o => o.donde !== 'aca').length} afuera · también cuentan en los otros cuadros`)
+        : `<div class="pat-brand-card" style="cursor:default;"><div class="brand-name">🗓️ Patentan el año siguiente</div><div class="brand-count" style="color:var(--text-dim)">—</div><div class="brand-breakdown">falta el dato: hay que actualizar el Code.gs y volver a subir la base</div></div>`)
+      + tiempo('gi', '🏢 Tiempo de GI — gestoría interna', gi, G, linea('Sin crédito', tipo('simple'), G) + linea('Con crédito', tipo('con crédito'), G))
+      + tiempo('ge', '🏛️ Tiempo de GE — gestoría externa', ge, E, ['Córdoba', 'Otras provincias', 'Sur'].map(z => linea(z, zona(z), E)).join(''));
 
     // Detalle de la card elegida
     const V = {
       sin: {tit: '📥 Sin mandar al registro', hint: 'Días = hace cuánto está en esa situación (si espera certificado o crédito, desde la factura)', rows: sin.filter(o => !REG.mot || o.mot === REG.mot), d: o => o.dSit, max: o => o.mot === 'gi' && o.gi ? o.gi.plazo : 1},
+      fuera: {tit: '📤 No está acá, sin patentar', hint: 'Días = hace cuánto salió (cliente / invitado: desde que estuvo toda la documentación)', rows: fuera, d: o => o.dSit},
+      cliente: {tit: '🙋 En poder del cliente', hint: 'Días = desde que estuvo toda la documentación (factura, certificado y crédito)', rows: enCli, d: o => o.dSit},
+      invitado: {tit: '🤝 En poder del invitado', hint: 'Días = desde que estuvo toda la documentación (factura, certificado y crédito)', rows: enInv, d: o => o.dSit},
+      sig: {tit: `🗓️ Patentan en ${anioSig}`, hint: 'Marcados en la base como "Patenta Año Siguiente" · días desde la factura', rows: sig, d: o => o.dFac},
       gi: {tit: '🏢 Tiempos de GI', hint: 'Días = de tener todo a Listo GI', rows: gi, d: o => o.gi.dh, max: o => o.gi.plazo},
       ge: {tit: '🏛️ Tiempos de GE', hint: 'Días = de mandado al registro a patentado', rows: ge, d: o => o.geS.dh, max: o => o.geS.plazo},
-      reg: {tit: '📤 En el registro, sin patentar', hint: 'Días = desde que se mandó al registro', rows: enReg, d: o => o.geS.dh, max: o => o.geS.plazo}
+      reg: {tit: '🏛️ En GE, sin patentar', hint: 'Días = desde que se mandó al registro', rows: enReg, d: o => o.dSit, max: o => o.geS ? o.geS.plazo : null}
     }[REG.vista];
     const rows = V.rows.slice().sort((a, b) => V.d(b) - V.d(a));
     const mot = REG_MOT.find(m => m.k === REG.mot);
@@ -7247,15 +7275,20 @@
       <b style="width:92px; font-size:12px;">${cont[i]}${rows.length ? ` <span style="font-weight:500; color:var(--text-dim);">(${Math.round(cont[i] / rows.length * 100)}%)</span>` : ''}</b></div>`).join('');
     const f = c => o => t(o.r, c) ? formatDateDisplay(o.r[c]) : '—', x = c => o => t(o.r, c) || '—';
     const credito = o => !gesCredito(o.r) ? 'Sin crédito' : (t(o.r, 'Fecha Liquidacion Credito') ? 'Liquidado ' + formatDateDisplay(o.r['Fecha Liquidacion Credito']) : (t(o.r, 'Estado del Credito') || 'Sin liquidar'));
-    const situ = o => (REG_MOT.find(m => m.k === o.mot) || {l:''}).l.replace(/^\S+\s/, '');
-    const cols = [['Marca', x('Marca')], ['Interno', x('Interno')]]
-      .concat(REG.vista === 'sin' ? [['Días', V.d], ['Dónde está', situ]] : [['Días', V.d], ['Objetivo', V.max]])
-      .concat(REG.vista === 'ge' || REG.vista === 'reg' ? [['Zona', o => o.geS.zona]] : [])
-      .concat([['Cliente', x('Cliente')], ['Localidad', x('Localidad')], ['Unidad de negocio', x('Canal')], ['Facturación', f('Fecha Venta')]])
-      .concat(REG.vista === 'sin' ? [['Días desde factura', o => o.dFac]] : [])
+    const situ = o => o.donde === 'aca' ? (REG_MOT.find(m => m.k === o.mot) || {l:''}).l.replace(/^\S+\s/, '') : ({ge: 'En GE', cliente: 'En poder del cliente', invitado: 'En poder del invitado'}[o.donde] || '');
+    const esT = REG.vista === 'gi' || REG.vista === 'ge';
+    const cols = [['Marca', x('Marca')], ['Interno', x('Interno')], ['Días', V.d]]
+      .concat(esT || REG.vista === 'reg' ? [['Objetivo', o => { const m = V.max(o); return m === null ? '—' : m; }]] : [['Dónde está', situ]])
+      .concat(esT ? [] : [['Patenta', o => REG_PAT[o.quien]]])
+      .concat(esT || !haySig ? [] : [['Patenta año siguiente', o => o.sig ? 'SI' : 'NO']])
+      .concat(REG.vista === 'ge' || REG.vista === 'reg' ? [['Zona', o => o.geS ? o.geS.zona : '—']] : [])
+      .concat([['Cliente', x('Cliente')]])
+      .concat(REG.vista === 'invitado' || REG.vista === 'fuera' ? [['Invitado', x('Invitado')]] : [])
+      .concat([['Localidad', x('Localidad')], ['Unidad de negocio', x('Canal')], ['Facturación', f('Fecha Venta')]])
+      .concat(esT ? [] : [['Días desde factura', o => o.dFac]])
       .concat([['Certificado', f('Fecha Arribo Certificado')], ['Crédito', credito], ['Listo GI', f('Fecha Listo GI')]])
       .concat(REG.vista === 'sin' ? [] : [['Mandado al registro (GE)', f('Fecha Entrega Tramite GE')]])
-      .concat(REG.vista === 'gi' || REG.vista === 'ge' ? [['Patentamiento', f('Fecha Patentamiento')]] : [])
+      .concat(esT ? [['Patentamiento', f('Fecha Patentamiento')]] : [])
       .concat([['Gestor interno', x('Gestor Interno')]]);
     if (!univ.some(r => t(r, 'Gestor Interno'))) cols.pop(); // la base compartida no trae ese dato
     REG.det = {cols, rows};
@@ -7264,7 +7297,7 @@
     $('regBody').innerHTML = rows.slice(0, TOPE).map(o => '<tr>' + cols.map(([k, g]) => {
       const v = g(o);
       if (k === 'Interno') return `<td><span class="pat-fi-link" data-interno="${escapeHtml(v)}" title="Ver la ficha" style="cursor:pointer; font-weight:700; color:var(--blue); text-decoration:underline dotted;">${escapeHtml(v)}</span></td>`;
-      if (k === 'Días') return `<td style="font-weight:700; color:${v > V.max(o) ? 'var(--red)' : 'var(--green)'};">${v}</td>`;
+      if (k === 'Días') return `<td style="font-weight:700; color:${!V.max || V.max(o) === null ? 'var(--text)' : v > V.max(o) ? 'var(--red)' : 'var(--green)'};">${v}</td>`;
       return `<td${k === 'Marca' ? ' class="col-marca"' : ''}>${escapeHtml(String(v))}</td>`;
     }).join('') + '</tr>').join('') || `<tr><td colspan="${cols.length}" class="table-empty">No hay autos con estos filtros</td></tr>`;
     if (rows.length > TOPE) $('regDetHint').textContent += ` · se muestran los ${TOPE} que más tardaron; el Excel los trae todos`;
@@ -7284,6 +7317,7 @@
       const k = b.dataset.brand; REG.exBrand.has(k) ? REG.exBrand.delete(k) : REG.exBrand.add(k); renderRegistro();
     });
     $('regCanal').addEventListener('change', e => { REG.canal = e.target.value; renderRegistro(); });
+    $('regPat').addEventListener('change', e => { REG.pat = e.target.value; renderRegistro(); });
     $('regMes').addEventListener('change', e => { REG.mes = e.target.value; renderRegistro(); });
     $('regXlsx').addEventListener('click', () => {
       const {cols, rows} = REG.det;
@@ -7292,7 +7326,7 @@
       const ws = XLSX.utils.json_to_sheet(data);
       ws['!cols'] = Object.keys(data[0]).map(k => ({wch: Math.min(40, Math.max(k.length + 2, ...data.map(d => String(d[k]).length + 1)))}));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Detalle');
-      XLSX.writeFile(wb, `${{sin:'sin_mandar_al_registro', gi:'tiempos_GI', ge:'tiempos_GE', reg:'en_el_registro'}[REG.vista]}_${todayStamp()}.xlsx`);
+      XLSX.writeFile(wb, `${{sin:'sin_mandar_al_registro', gi:'tiempos_GI', ge:'tiempos_GE', reg:'en_GE', fuera:'no_esta_aca_sin_patentar', cliente:'en_poder_del_cliente', invitado:'en_poder_del_invitado', sig:'patentan_anio_siguiente'}[REG.vista]}_${todayStamp()}.xlsx`);
     });
   }
 
