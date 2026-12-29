@@ -1277,6 +1277,7 @@
           ⚠️ Las observaciones todavía no están conectadas a un backend compartido — configurá <code>OBSERVATIONS_API_URL</code> en el código (ver Code.gs) para que se vean entre todos.
         </div>
 
+        <div class="hint" id="patInferidos" style="display:none; margin:0 0 10px;"></div>
         <div class="pat-total-strip" id="patTotalStrip">
           <span class="pat-total-label">Total con los filtros aplicados</span>
           <span class="pat-total-value" id="patTotalValue">0</span>
@@ -9256,7 +9257,43 @@
         if (dMid <= hoyMid) return true;
       }
     }
-    return false;
+    return !!salidaInferida(row);
+  }
+  // Autos que ya salieron pero la base no lo muestra: trae solo el ÚLTIMO movimiento, así que si el auto
+  // volvió a moverse después de entregado (p. ej. reingresó como usado) el motivo de entrega queda tapado.
+  //   'usado' = figura como USADOS, o reingresó a usados DESPUÉS de vendido y patentado
+  //   'viejo' = vendido y patentado hace más de un año, sin aviso de entrega
+  // Con un turno de entrega a futuro sigue pendiente. No se sabe la fecha real de salida: no suma en entregas por mes.
+  const SALIDA_DIAS = 365;
+  const SALIDA_LBL = {usado: 'Reingresó como usado después de vendido', viejo: 'Vendido y patentado hace más de un año, sin aviso de entrega'};
+  function salidaInferida(row){
+    const t = c => (row[c] || '').toString().trim();
+    const fv = t('Fecha Venta') && parseDateFlexible(row['Fecha Venta']), fp = t('Fecha Patentamiento') && parseDateFlexible(row['Fecha Patentamiento']);
+    if (!fv || !fp || t('Fecha Entrega Unidad')) return null;
+    const ft = t('Fecha Turno Entrega') && parseDateFlexible(row['Fecha Turno Entrega']);
+    if (ft && ft > new Date()) return null;
+    const ult = fv > fp ? fv : fp;
+    if (t('Situacion').toUpperCase().startsWith('USADO')) return 'usado';
+    if (['INGRESO USADO', 'REINGRESO A USADOS'].includes(t('Motivo Cambio Ubicacion').toUpperCase())){
+      const fu = parseDateFlexible(row['Fecha Ubicacion']); if (fu && fu > ult) return 'usado';
+    }
+    return (Date.now() - ult.getTime()) / 86400000 > SALIDA_DIAS ? 'viejo' : null;
+  }
+  // Solo los que cuentan como entregados por esta regla (no por turno, motivo, aviso o marca manual)
+  function soloInferido(row){
+    if (!salidaInferida(row) || entregadoManual(row) || agTurnoCumplido(row)) return null;
+    if (ENTREGA_MOTIVOS.includes((row['Motivo Cambio Ubicacion'] || '').toString().trim().toUpperCase()) || (row['Fecha Turno Entrega'] || '').toString().trim()) return null;
+    return salidaInferida(row);
+  }
+  function salidaInferidaExcel(){
+    const t = (r, c) => (r[c] || '').toString().trim();
+    const rows = ALL_ROWS.filter(r => CAR_BRANDS.includes(t(r, 'Marca').toUpperCase()) && soloInferido(r));
+    if (!rows.length){ showToast('No hay autos en esta situación'); return; }
+    const data = rows.map(r => ({'Marca': t(r, 'Marca'), 'Interno': t(r, 'Interno'), 'VIN': t(r, 'Chasis'), 'Dominio': t(r, 'Dominio'), 'Modelo': t(r, 'Modelo'), 'Cliente': t(r, 'Cliente'), 'Vendedor': t(r, 'Vendedor'),
+      'Por que no cuenta como pendiente': SALIDA_LBL[soloInferido(r)], 'Fecha Venta': formatDateDisplay(r['Fecha Venta']), 'Fecha Patentamiento': formatDateDisplay(r['Fecha Patentamiento']),
+      'Situacion': t(r, 'Situacion'), 'Ubicacion': t(r, 'Ubicacion'), 'Ultimo movimiento': t(r, 'Motivo Cambio Ubicacion'), 'Fecha ultimo movimiento': t(r, 'Fecha Ubicacion') ? formatDateDisplay(r['Fecha Ubicacion']) : ''}));
+    const ws = XLSX.utils.json_to_sheet(data); ws['!cols'] = Object.keys(data[0]).map(k => ({wch: Math.min(45, Math.max(k.length + 2, ...data.map(d => d[k].length + 1)))}));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Ya salieron'); XLSX.writeFile(wb, `ya_salieron_a_revisar_${todayStamp()}.xlsx`);
   }
 
   // Igual que isEntregado(), pero devuelve LA FECHA en que se considera entregado (no solo
@@ -9640,7 +9677,7 @@
   }
 
   function fechaEntregaFinalCalc(r){
-    if (!isEntregado(r)) return null;
+    if (!isEntregado(r) || soloInferido(r)) return null; // salida deducida: no se sabe la fecha
     const candidatas = [
       parseDateFlexible(r['Fecha Ubicacion']),
       parseDateFlexible(r['Fecha Turno Entrega']),
@@ -12493,6 +12530,9 @@
     $('patHint').textContent = FAC
       ? 'Audi · Volkswagen · Ford · Chevrolet — facturados sin patentar, pendientes de entregar. "Listo" = cumple todo lo de entrega salvo el dominio; el plazo es el SLA de patentamiento (zona / crédito).'
       : 'Audi · Volkswagen · Ford · Chevrolet — solo pendientes de entregar (incluye turnos futuros)';
+    const nInf = FAC ? 0 : ALL_ROWS.filter(r => CAR_BRANDS.includes((r['Marca'] || '').toString().trim().toUpperCase()) && soloInferido(r)).length;
+    $('patInferidos').style.display = nInf ? '' : 'none';
+    $('patInferidos').innerHTML = nInf ? `🚪 <b>${nInf}</b> ${nInf === 1 ? 'auto no se cuenta' : 'autos no se cuentan'} como pendiente porque ya ${nInf === 1 ? 'salió' : 'salieron'} (reingreso como usado, o vendido y patentado hace más de un año) · <button type="button" class="page-btn" style="font-size:12px; padding:3px 9px;" data-inf-xlsx="1">⬇️ Ver en Excel</button>` : '';
     $('patThFecha').textContent = FAC ? 'Fecha facturación' : 'Fecha patentamiento';
     $('patThDias').textContent = FAC ? 'Días desde facturación' : 'Días desde patentamiento';
     $('patThDominio').textContent = FAC ? 'Patent. estimado (SLA)' : 'Con dominio';
@@ -12888,6 +12928,7 @@
     renderPatentadosSection();
   });
 
+  $('patInferidos').addEventListener('click', e => { if (e.target.closest('[data-inf-xlsx]')) salidaInferidaExcel(); });
   $('patentadosKpis').addEventListener('click', e => {
     const mot = e.target.closest('[data-motivo]');
     if (mot){
@@ -15944,6 +15985,7 @@
     if (ENTREGA_MOTIVOS.includes(mot)) return `Motivo de ubicación "${mot}"`;
     const ft = fiD(r, 'Fecha Turno Entrega');
     if (ft && ft <= new Date()) return `Turno de entrega ya cumplido (${formatDateDisplay(r['Fecha Turno Entrega'])})`;
+    const inf = salidaInferida(r); if (inf) return `${SALIDA_LBL[inf]} — se toma como ya entregado (la base solo trae el último movimiento)`;
     return null;
   }
 
