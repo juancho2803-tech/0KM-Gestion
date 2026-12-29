@@ -7299,7 +7299,7 @@
       .concat(REG.vista === 'invitado' || REG.vista === 'fuera' ? [['Invitado', x('Invitado')]] : [])
       .concat([['Localidad', x('Localidad')], ['Unidad de negocio', x('Canal')], ['Facturación', f('Fecha Venta')]])
       .concat(esT ? [] : [['Días desde factura', o => o.dFac]])
-      .concat([['Certificado', f('Fecha Arribo Certificado')], ['Crédito', credito], ['Listo GI', f('Fecha Listo GI')]])
+      .concat([['Arribo unidad', o => t(o.r, 'Fecha Arribo Unidad') ? formatDateDisplay(o.r['Fecha Arribo Unidad']) : 'Sin arribar'], ['Certificado', o => t(o.r, 'Fecha Arribo Certificado') ? formatDateDisplay(o.r['Fecha Arribo Certificado']) : 'Sin certificado'], ['Crédito', credito], ['Listo GI', f('Fecha Listo GI')]])
       .concat(REG.vista === 'sin' ? [] : [['Mandado al registro (GE)', f('Fecha Entrega Tramite GE')]])
       .concat(esT ? [['Patentamiento', f('Fecha Patentamiento')]] : [])
       .concat([['Gestor interno', x('Gestor Interno')]]);
@@ -9145,6 +9145,16 @@
     {k:'fin', label:'✅ Trámite finalizado, falta cargar patente'}
   ];
   let facTramFilter = null;
+  // Arribo de la unidad × certificado de fábrica: con certificado el trámite puede avanzar aunque el auto no haya llegado; sin certificado, no.
+  const FAC_ARR = [
+    {k:'ac', label:'✅ Arribado, con certificado'},
+    {k:'as', label:'📄 Arribado, sin certificado'},
+    {k:'sc', label:'🚛 Sin arribar, con certificado'},
+    {k:'ss', label:'⛔ Sin arribar y sin certificado'}
+  ];
+  let facArrFilter = null;
+  const facArrDe = r => ((r['Fecha Arribo Unidad'] || '').toString().trim() ? 'a' : 's') + ((r['Fecha Arribo Certificado'] || '').toString().trim() ? 'c' : 's');
+  const facArrLbl = r => FAC_ARR.find(x => x.k === facArrDe(r)).label.replace(/^\S+\s/, '');
   function facTramiteDe(r){
     const t = c => (r[c] || '').toString().trim();
     if (!t('Fecha Pago Fab')) return 'pago';
@@ -10344,7 +10354,7 @@
       document.querySelectorAll('#tabEntregas .subtab-content').forEach(c => c.classList.toggle('active', c.id === target));
       if (btn.dataset.subtab === 'facturados' || btn.dataset.subtab === 'patentados'){
         const modo = btn.dataset.subtab === 'facturados' ? 'fac' : 'pat';
-        if (modo !== PAT_MODO){ PAT_MODO = modo; patMotivoFilter = null; patMesPatFilter = null; facTramFilter = null; patCurrentPage = 1; }
+        if (modo !== PAT_MODO){ PAT_MODO = modo; patMotivoFilter = null; patMesPatFilter = null; facTramFilter = null; facArrFilter = null; patCurrentPage = 1; }
         try { renderPatentadosSection(); } catch(e){ console.error(e); }
       }
       if (btn.dataset.subtab === 'clienteexterno' && typeof renderClienteExternoSection === 'function') renderClienteExternoSection();
@@ -12605,7 +12615,8 @@
       .filter(r => !patMotivoFilter || (patEstadoEntregaDeRow(r) === 'noOk' && patMotivosNoOk(r, {sinDominio: FAC}).includes(patMotivoFilter)));
     const rowsLoc = rowsEstadoFiltrado.filter(r => patLocalidadFilter.has(esCbaSLA(r) ? 'cordoba' : 'otras'));
     const rowsMes = patMesPatFilter ? rowsLoc.filter(r => patMesPatDe(r) === patMesPatFilter) : rowsLoc;
-    const rows = (FAC && facTramFilter) ? rowsMes.filter(r => facTramiteDe(r) === facTramFilter) : rowsMes;
+    const rowsTram = (FAC && facTramFilter) ? rowsMes.filter(r => facTramiteDe(r) === facTramFilter) : rowsMes;
+    const rows = (FAC && facArrFilter) ? rowsTram.filter(r => facArrDe(r) === facArrFilter) : rowsTram;
 
     $('patTotalValue').innerHTML = rows.length.toLocaleString('es-AR');
 
@@ -12751,7 +12762,13 @@
             const maxT = Math.max(1, ...Object.values(tc));
             const items = FAC_TRAMITE.filter(x => tc[x.k]).map(x => `<div class="pat-motivo ${facTramFilter === x.k ? 'active' : ''}" data-tram="${x.k}" title="Clic para ver solo estos autos">
               <span class="pm-label">${x.label}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(tc[x.k] / maxT * 100))}%; background:var(--blue);"></span></span><span class="pm-n">${tc[x.k]}</span></div>`).join('');
-            return `<div class="pat-brand-card" style="cursor:default; flex-basis:100%;">
+            const ac = {}; rowsTram.forEach(r => { const k = facArrDe(r); ac[k] = (ac[k] || 0) + 1; });
+            const maxA = Math.max(1, ...Object.values(ac));
+            const arrCard = `<div class="pat-brand-card" style="cursor:default; flex-basis:100%;">
+              <div class="brand-name">🚛 Arribo de la unidad y certificado</div>
+              <div class="pat-motivos" style="margin-top:6px;"><div class="pm-title">Con certificado el trámite puede avanzar aunque la unidad no haya llegado · clic para filtrar la tabla${facArrFilter ? ' · <u>clic de nuevo para quitar el filtro</u>' : ''}</div>
+              ${FAC_ARR.filter(x => ac[x.k]).map(x => `<div class="pat-motivo ${facArrFilter === x.k ? 'active' : ''}" data-facarr="${x.k}" title="Clic para ver solo estos autos"><span class="pm-label">${x.label}</span><span class="pm-bar"><span style="width:${Math.max(3, Math.round(ac[x.k] / maxA * 100))}%; background:${x.k === 'ac' ? 'var(--green)' : x.k === 'ss' ? 'var(--red)' : 'var(--amber)'};"></span></span><span class="pm-n">${ac[x.k]}</span></div>`).join('') || '<div class="hint">Sin facturados con estos filtros</div>'}</div></div>`;
+            return arrCard + `<div class="pat-brand-card" style="cursor:default; flex-basis:100%;">
               <div class="brand-name">🏛️ Trámite de patentamiento — dónde está cada facturado</div>
               <div class="pat-motivos" style="margin-top:6px;"><div class="pm-title">La primera traba de cada auto, en orden: pago → certificado → trámite${facTramFilter ? ' · <u>clic de nuevo para quitar el filtro</u>' : ''}</div>${items || '<div class="hint">Sin facturados con estos filtros</div>'}</div></div>`;
           })();
@@ -12848,7 +12865,7 @@
           <td>${escapeHtml(r['Color'])}</td>
           <td>${escapeHtml(r['Cliente'])}</td>
           <td class="col-fecha">${formatDateDisplay(r[patFechaCampo()])}</td>
-          <td class="col-fecha">${(r['Fecha Arribo Unidad'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Unidad']) : '<span class="badge-entrega bad">Sin arribo</span>'}</td>
+          <td class="col-fecha">${(r['Fecha Arribo Unidad'] || '').toString().trim() ? formatDateDisplay(r['Fecha Arribo Unidad']) : '<span class="badge-entrega bad">Sin arribo</span>'}${PAT_MODO === 'fac' ? `<div style="font-size:11px; margin-top:3px; font-weight:600; color:var(--${(r['Fecha Arribo Certificado'] || '').toString().trim() ? 'green' : 'red'});">📄 ${(r['Fecha Arribo Certificado'] || '').toString().trim() ? 'Con certi. ' + formatDateDisplay(r['Fecha Arribo Certificado']) : 'Sin certificado'}</div>` : ''}</td>
           <td>${escapeHtml(invitadoVal)}</td>
           <td>${escapeHtml(tipoCompraVal)}</td>
           <td class="col-fecha">${dias === null ? '—' : dias}</td>
@@ -12968,6 +12985,8 @@
     if (exBtn){ exportarEstadoExcel(exBtn.dataset.estadoXlsx); return; }
     const mesEl = e.target.closest('[data-mespat]');
     if (mesEl){ patMesPatFilter = patMesPatFilter === mesEl.dataset.mespat ? null : mesEl.dataset.mespat; patCurrentPage = 1; renderPatentadosSection(); return; }
+    const fa = e.target.closest('[data-facarr]');
+    if (fa){ facArrFilter = facArrFilter === fa.dataset.facarr ? null : fa.dataset.facarr; patCurrentPage = 1; renderPatentadosSection(); return; }
     const tram = e.target.closest('[data-tram]');
     if (tram){ facTramFilter = facTramFilter === tram.dataset.tram ? null : tram.dataset.tram; patCurrentPage = 1; renderPatentadosSection(); return; }
     const card = e.target.closest('.pat-brand-card');
@@ -13207,12 +13226,12 @@
       'Vendedor': t('Vendedor'), 'Canal': t('Canal'),
       [FAC ? 'Fecha Facturacion' : 'Fecha Patentamiento']: f(patFechaCampo()),
       [FAC ? 'Dias desde facturacion' : 'Dias desde patentamiento']: dias === null ? '' : dias,
-      'Fecha Arribo': f('Fecha Arribo Unidad') || 'Sin arribo',
+      'Arribo y certificado': facArrLbl(r), 'Fecha Arribo': f('Fecha Arribo Unidad') || 'Sin arribo', 'Certificado': f('Fecha Arribo Certificado') || 'Sin certificado',
       'Invitado': isInvitado(r) ? t('Invitado') : 'No', 'Tipo Compra Stock': t('Tipo Compra Stock') || 'Sin dato', 'Usado': sn(esUsado(r)),
       'Ubicacion actual': t('Ubicacion'), 'Motivo ubicacion': t('Motivo Cambio Ubicacion'), 'En DQ': sn(t('Ubicacion').toUpperCase() === 'PRE-ENTREGA D.QUIROS'),
       'Con averia': sn(hasAveria(r)), 'Detalle averia': hasAveria(r) ? t('Descripcion Averia') : '',
       ...(FAC ? {'Patentamiento estimado (SLA)': (e => e ? formatDateDisplay(e) : '')(facPatEstimada(r)), 'Tramite de patentamiento': facTramiteDetalle(r)} : {'Dominio': t('Dominio')}),
-      'Pago a fabrica': f('Fecha Pago Fab') || (unidadNoPaga(r) ? 'NO PAGA' : ''), 'Certificado': f('Fecha Arribo Certificado') || 'NO', 'Patenta': t('Patenta?'),
+      'Pago a fabrica': f('Fecha Pago Fab') || (unidadNoPaga(r) ? 'NO PAGA' : ''), 'Patenta': t('Patenta?'),
       'Alistado': sn(isAlistado(r)), 'Turno alistaje': f('Fecha Turno Alistaje'), 'Fin alistaje': f('Fecha Alistaje'),
       'GEAC': !maipu ? 'No aplica' : (t('Fecha Entrega Tramite a GEAC') ? 'Entregado' : 'Pendiente'), 'Fecha GEAC': f('Fecha Entrega Tramite a GEAC'),
       'Accesorios': !tieneAccesorios(r) ? 'No aplica' : (accesoriosListos(r) ? 'Completados' : (accesoriosEnviados(r) ? 'Sin reingreso' : 'Pendiente de accesorizar')),
@@ -14332,7 +14351,7 @@
   });
 
   $('clearPatentadosFiltersBtn').addEventListener('click', () => {
-    facTramFilter = null;
+    facTramFilter = null; facArrFilter = null;
     $('patBrandSelectAll').click();
     $('patCanalSelectAll').click();
     document.querySelector('#patAveriaSegmented button[data-averia="todos"]').click();
